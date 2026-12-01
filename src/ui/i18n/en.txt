@@ -1,0 +1,1616 @@
+# MoonX360 interface catalog (English source keys). UTF-8. <id>TAB<text>; escapes \n \t \\.
+# Generated header: python -I tools/i18n_catalog.py
+f29b9a07	 History not saved to disk.
+f79c3cfe	"%s" will be permanently deleted.
+f1783c6f	%.1f ms (%d threads)
+ff1f6d52	%.2f / %.2f ms (tail window)
+0fa22809	%d apps
+5aa57a90	%d sessions
+61da7bd7	%dx%d at %d FPS, %d Mbps
+0e903ece	%s\n\nCheck that UDP ports 47998-48010 aren't blocked by the PC's firewall.
+ab8b7bed	%s unavailable
+95fbc167	%s. Tail percentiles require telemetry. Low shown FPS alone does not prove network loss.%s
+80e1b001	+ Add host manually
+4861a4e2	, incl. v-sync
+5884d393	0-10% margin per edge for menus and HUDs only. Gameplay is not cropped. App restart required.
+35c851c8	0-10% margin per edge for the streamed game image only. Independent from UI safe area.
+8a9f76ef	0-30 percent, independent of gamepad calibration.
+675925c0	1 app
+c85854d0	1024 bytes is the default. Larger packets reduce packet count but may fragment on some networks. Existing saved values are kept until changed.
+0a1a313f	1080p30 (Experimental)
+478f4ffb	16:9
+2cbe27bc	24, 30, 40, 50 or 60 FPS requested from the host, without interpolation. Smooth defaults to 60 FPS. Higher rates cost more decode time; rates that do not divide the 60 Hz display may look uneven.
+2760b03e	240p progressive active
+cba826f3	240p retro preset: 640x240, Fast Decode Off, Point/Nearest, requires verified t240.xex on 480i.
+87c00ebe	480i (t240 OK)
+5a3ec43b	480i interlaced console output is required to enable CRT Clarity.
+cdaf26f6	480p60 low-delay Wi-Fi preset (4 Mbps, 768 B packets, VSync Off, full deblocking).
+d97346a6	4:3 SD CRT preset: 640x480, 3 Mbps, Fast Decode Off, preserves console output.
+b75b8f54	720p30 stable preset (6 Mbps) with maximum decode headroom.
+f8d09fa5	720p60 compatible default (6 Mbps, VSync On, Fast Decode Off, Post-Deblock Off). Works with all hosts.
+be0c4fa7	A cycles the library filter.
+0efe4a40	A game or app
+0c62da75	A local display name. The server identity and pairing stay unchanged.
+595edd7d	A select image | B back | Y roots
+6b21fb79	About
+cd75411d	Acceleration
+e49578ed	Accent color
+6ac5dd90	Access denied while saving launch-settings.tsv. Check device access.
+c3cd636a	Actions
+a733b809	Active
+656d4ba7	Active 240p scanout
+7aa1e949	Adaptive Presentation
+61cc55aa	Add
+32d0afda	Add by IP or pair a discovered PC
+4914d44e	Add favorite
+d9d827f7	Add host
+c7b28071	Address / Search
+ebbd7c93	Address used by discovery and connection.
+ed0a1413	Adjust CRT position offset, UI safe area margin and optional 4:3 CRT app layout.
+9545e88a	Adjust game picture horizontal width (80-110%). Ignored when Integer Scaling is On.
+fd67f0bf	Adjust game picture vertical height (80-110%). Ignored when Integer Scaling is On.
+4d064726	Advanced
+3c553162	Advice from measured sessions. Apply explicitly selects Standard / 720p30 / 12 Mbps for the next connection. Missing metrics remain unavailable.
+429449ab	All Apps
+d72bacb4	Also play the game's audio on the host PC's speakers.
+d63af8a6	Always group subfolders ahead of files.
+870cb5c0	Always prompt before deleting a file or empty folder.
+f201af34	Analysis uses your last session. No new benchmark or automatic settings change.
+607a280b	Animate application launch independently of focus animation.
+1563d83f	Another app is running
+9f81f68d	Apollo-compatible host
+71ed8757	App Updates
+6658134e	App display
+dec8fea1	App is not running
+41def7a0	Appearance
+330b88d5	Appearance and display
+0aabc36d	Application updates and general MoonX360 preferences.
+9a0db3d8	Applies next connection; settings could not be saved.
+f8d488c2	Applies on the next connection.
+57ab2661	Applies to new sessions. Games otherwise start with normal gamepad input.
+92a62b0c	Applies when this game is launched. Global stream settings are preserved.
+98b9fb01	Apply safe profile
+e6a19efb	Apply this factory profile when launching this game.
+c92a1db9	Apply this named profile when launching this game. Bindings follow renames and are removed on deletion.
+2621c6fd	Archive
+a39a25e4	Arrow Down
+e3e1ad08	Arrow Left
+fa3418ed	Arrow Right
+93954069	Arrow Up
+2b226c79	Ascending
+ee14995c	Ascending (A-Z) or Descending (Z-A).
+53135346	Aspect Ratio
+c797bfd7	Assigning an action swaps its previous button. Back chords, R3 and axes stay reserved.
+a6652617	Attributes
+acdac205	Audio
+eeee9b76	Aurora
+8b893bfb	Authenticating...
+c614ba7c	Auto
+045e3987	Auto (FFmpeg)
+2275a0c1	Auto Quality
+082a613f	Auto follows the Xbox display configuration. Choose a fixed aspect for the menus and stream HUD. Changes apply immediately.
+e7ed21b8	Auto tries MPEG-2 at 1080p60. MPEG-2 tries the Sunshine extension at any supported size. Unsupported hosts use H.264.
+28876fd7	Automatic (current)
+bc11f588	Automatic update check
+59831b6f	Automatically decode bounded PNG/JPEG previews while browsing.
+681b5b5a	Availability
+00f3af66	Available version
+06887cf8	Axial calibration preview. Applied when streaming.
+aa6826ed	B cancels unsaved changes. Factory presets can only be saved as a new profile.
+2dc85681	B cancels.
+2ccd7116	B: Cancel
+b52b36b7	Back
+bd0cc777	Back (release)
+4b72144a	Back + R3 toggles Desktop. Y opens the keyboard, R3 opens actions. Configure pointer, scrolling and buttons here.
+0ed0dfac	Back + R3: Desktop on / off
+64dd60fe	Background
+7a4b6ef2	Background task unavailable
+03342dbb	Balanced
+6e3791e3	Balanced moves audio and input to HW0; Legacy keeps them on HW5 with presentation. Both keep the patched workers on HW1,2,4[,3]; Legacy does not restore the old worker map. Next connection; compare on hardware.
+d1daff54	Baseline (Default)
+70cb647a	Behavior
+f03b60f7	Beta
+160f0a1f	Beta releases may contain experimental fixes. Only opt in if you want to test upcoming updates.
+a8b51aa0	Bilinear
+d153e750	Bitrate
+4f83d8ed	Bitrate comparisons
+dfce3201	Bksp
+83c6e881	Bound to another PC / ID
+dd391649	Bounded Queue
+2f3b5c55	Browse
+500e01de	Browse console drives, preview files and manage folders.
+9f3ac1d5	Browse console storage, preview files and configure File Explorer.
+0a32d22c	Browse current and previous logs. Left/Right: source. Up/Down: lines. Start: ten lines. LB/RB: tabs. This is not a kernel crash dump.
+fea10c93	Browse recent sessions for this console, including host, game, quality and measured results.
+75ba4aad	Browser Back
+0eac3aa3	Browser Forward
+17aad0ec	Button atlas CPU / GPU
+7d979e32	CPU + colour matrix
+6170edb1	CPU layout
+78c44452	CPU limited
+86cced8d	CPU video decoding
+50712f7e	CRT
+6c5cfec5	CRT Clarity unavailable
+8c5eef97	CRT Custom
+ee0b0daf	CRT Integer Sharp
+484c6aa4	CRT Interlace Clarity (Experimental)
+27c39bb3	CRT Low Latency
+c4eb3c84	CRT Picture
+43c0a237	CRT Preset
+87f8aa44	CRT Quality Experimental
+5dc6d7e3	CRT Retro (240p)
+ab524553	CRT Retro (240p) ready
+da74cae6	CRT Retro (240p) unavailable
+35fc729f	CRT Retro 4:3
+df3d811b	CRT Smooth
+633b2df9	CRT Stable
+4f53af0b	CRT Standard 480
+08442440	CRT TV app layout
+9f16fbe7	Calibrate sticks
+c1537299	Calibrated input
+dc9c1ae2	Calibration, disconnect shortcut and Desktop Mode.
+77dfd213	Cancel
+f498a5f0	Cancelling...
+fb6abc7b	Caps
+a2391118	Center
+c8bdeebb	Center image
+ffb21588	Center picture horizontally (-20 to +20 px) without zooming or cropping.
+9791e276	Center picture vertically (-20 to +20 px) without zooming or cropping.
+64fbd995	Change
+354ff28e	Changes apply only when saved.
+8ca09eca	Changes focus, the app symbol and the streaming panel. Launcher icon stays green.
+d2107f77	Characters are sent immediately. Enter finishes. Caps changes letter case.
+4b5e84be	Check
+0b9bef15	Check PC power, selected IP, network cable and host service. Wake-on-LAN requires PC support and configuration.
+e185048c	Check again
+1cac7027	Check available storage. The previous file was preserved.
+efeca5ee	Check for signed MoonX360 updates, choose release channel or restore the previous version.
+736b9062	Check for updates
+75ae15f4	Check host
+7335008a	Check storage, profile limit and name. Existing profiles were preserved.
+6da4289b	Check this console's permissions in the host's Client Management. Pairing and launch permission are separate.
+597d3036	Checking for updates.
+c7edff4e	Checking host
+494d0f68	Checking...
+0cad67e4	Choose a CRT Picture preset (CRT Standard 480, CRT Retro 4:3, CRT Integer Sharp or CRT Low Latency).
+f239af6e	Choose a computer to start streaming.
+c8c93c0d	Choose a host
+1b5ee6b7	Choose a saved/discovered PC, add an IP or open host actions.
+910b36ca	Choose a short name. B cancels.
+ff680dec	Choose an app from this PC's library. The binding uses PC identity and App ID.
+d344aace	Choose an app settings category.
+19fd231a	Choose the decoder before connecting. System GPU is unavailable in this build; Auto uses FFmpeg.
+8ad13b92	Choose the default File Explorer layout: Details, Compact List or Large Icons.
+41caed01	Choose the stick to calibrate. Menu navigation is unchanged.
+081c7472	Choose wallpaper
+15095ce0	Choose when Desktop Mode starts. Runtime toggles last for this session.
+bf9d4340	Cinematic
+08318e7a	Cinematic features the selected game; Grid shows more covers; Classic keeps the original rail.
+130cd7fe	Classic
+67300d0f	Clear search
+65dd3e95	Client permissions
+c6f1774e	Clock unavailable
+bbfa773e	Close
+d713e496	Close Host App
+0b2a6949	Close Host App & Disconnect
+9fcad4b0	Close Host App?
+baa55035	Close preview
+eeb84deb	Close the running app on your PC and return to MoonX360.
+6b3f9644	Colors for Host Hub and new components.
+d714c807	Commands / fixed command storage
+1df39aa5	Compact
+d6833a42	Compact List
+95d1ac93	Compact badge, text without background, or hidden. Applied next session.
+c375992a	Compact uses fewer pixels. Sidebar keeps the larger layout. Applied next session.
+62d3cc0d	Computers
+8851142d	Config
+792c81a4	Configure
+65e33fc1	Configure default view, sorting, extensions, hidden files, preview pane and safety prompts.
+04a21221	Confirm
+7be0607c	Confirm Before Deleting
+c9f2829e	Confirm delete
+47a6c714	Confirm saved PC identity
+dfb660da	Confirm this PC
+048f4baa	Confirm...
+c8c48bf4	Confirmed only when backbuffer 640x240 and t240.xex plugin_mode=1 both match.
+b65463cb	Connect
+e573d876	Connect and pair with this host first.
+506e9529	Connect to PC
+59f5f582	Connect using a known IP address
+c1f3b71f	Connecting
+0c697eef	Connecting to %s
+e7ab1898	Connecting to PC...
+8a27b281	Connecting to the network...
+b98e3f99	Connecting...
+6512ee15	Connection
+90dcdb02	Connection diagnosis
+202caaa8	Connection failed
+9cae208a	Connection lost (error %d)
+cb9b261b	Connection test
+7925383b	Console is in 50Hz PAL mode (60Hz required for 240p)
+562857ef	Console is set to 480p progressive (480i required)
+6a65fe33	Console is set to HD video mode (480i SD required)
+1572db78	Console power
+2e026239	Continue
+35c591d0	Continue stream
+1dd14430	Continue with 640x480 standard CRT output (preserves saved settings).
+29121153	Continue without 240p switch; keeps console interlaced output.
+c173558e	Control mapping
+a36a5ffa	Controller
+7bbda5e7	Controller shortcuts for session disconnect and PC Guide emulation.
+af74f7c5	Copy
+b6a8b566	Copying files
+460ea1cf	Could not read launch-settings.tsv. Check the selected storage device.
+2f51aead	Could not read profiles, or unknown version. Existing files were preserved.
+20f3ead5	Could not reopen the current executable.
+7947782b	Could not save hosts.tsv. Check storage permissions.
+cde638cb	Could not save hosts.tsv. Previous file is recoverable from backup.
+7a5e81c5	Could not save moonlight.ini. See storage diagnostics for the failing operation.
+f269c827	Could not save preferences. Existing settings were preserved.
+94770f8a	Could not save profile settings. Existing profile was preserved.
+f59ba06f	Could not save settings. Current selection was preserved.
+ef248f42	Could not schedule rollback to previous version.
+c21d5d15	Could not send the wake packet.
+3f5e0c91	Could not start the wake worker.
+be00e11b	Could not write launch-settings.tsv. See storage diagnostics for the failing operation.
+a7e76fb9	Couldn't connect
+7b7a368a	Couldn't load the app list
+f0bce84f	Couldn't refresh apps
+d64e2833	Couldn't save favorites.
+4c9e994d	Couldn't save moonlight.ini. Check that the app folder is writable.
+c9217626	Couldn't start the app
+4a5be801	Couldn't stop app
+f0104072	Couldn't write last-session.txt. Streaming is unaffected.
+2a29dd76	Cover time after first decoded frame. This timer does not detect game readiness.
+379434d2	Credits and licenses
+c44b92af	Crop to 4:3
+0df1b862	Crypto init failed
+79ad7aed	Current / previous
+c20a86c7	Current automatic H.264 recovery and latest-frame behavior. This page does not change decoder, queue or recovery policy.
+081ae3fd	Custom
+f4b2ec87	Custom stream resolution
+8d257752	Custom wallpaper
+9d2c0c42	Customize Home
+e6ae8119	D-Pad Down
+b4a88557	D-Pad Left
+683ab793	D-Pad Right
+e0105004	D-Pad Up
+7fd20029	D-pad: position / character. X deletes; Y inserts a space. A saves; B cancels.
+d87f47b4	Dashboard
+eb9a4bc1	Date
+1cb96eb7	Deadzone
+df50d3b9	Decode
+8599c582	Decode average / p99
+881491d6	Decode overload
+1c43234f	Decode time per frame
+a1330174	Decode workers
+c691facd	Decoded FPS
+7be2f0f1	Decoder
+d3d823bf	Decoder benchmark
+e0d4c6ba	Decodes the recording of your first stream with and without the console's vector unit and shows the time per frame. Takes about a minute.
+4b9d36d8	Decoding
+a244c8d8	Default View
+4bd955e1	Default column used to order folders and files.
+bbab8449	Default host
+f6fdbe48	Delete
+7035d2d9	Delete profile
+adeb73ec	Delete profile?
+47040cc4	Deletes only this saved profile. Factory presets stay available.
+36377adf	Descending
+04d948a3	Deselect
+532c67fe	Desktop
+15a4dd3d	Desktop Actions
+d9071d9c	Desktop Mode
+d903eaa5	Desktop Mode On / Off
+88dd711a	Desktop actions
+4708b5db	Desktop application
+435fb5f0	Desktop behavior
+7277a04f	Desktop controls
+cd30be15	Desktop indicator
+0d33e7a3	Desktop indicator and quick menu style. Applies next session.
+3424b809	Desktop keyboard
+9cd72725	Desktop launch application
+8db8cb3e	Desktop: Y Keyboard / R3 Actions
+c9d88a87	Detailed
+dc3decbb	Details
+62c94dbc	Details & Preview
+33118e46	Detected (%s)
+14a0a67c	Detected physical mode
+6efa76d9	Detected video output
+9eeab9d7	Dev P1
+f5c43781	Dev P2
+7e08ebec	Developer
+2e45dfbf	Developer / Advanced
+6f821c6c	Diagnostic capture
+bfc9e3a8	Diagnostic capture, log viewer and post-session report.
+4f372649	Diagnostic detail
+3af2279f	Diagnostics
+3c87eb40	Direct / Compose
+ed28e068	Disconnect
+89d395f7	Disconnect shortcut
+1c9d5433	Discover GameStream hosts on the LAN using _nvstream._tcp.local. Cached hosts remain available. No subnet scan. Paused outside Home.
+15bd3b3e	Display filename extensions such as .xex, .ini or .png.
+70cd0598	Display formatted file sizes in list and icon views.
+e9b450d1	Done
+c5794845	Download and verify the signed update package now? You can cancel anytime with B.
+1544b795	Download failed.
+34b1163a	Download size
+870d57b0	Download update
+9b4592f9	Downloading
+2bdc82ef	Downloading.
+13219b91	Drives
+37fa4f26	Dropped (decoder too slow)
+6811f3d9	Dual stick
+5301648d	Edit
+01438550	Edit button actions. Back chords and R3 actions stay reserved.
+aea819e4	Edit settings
+eb3d5e71	Edit the search text with the controller. Empty text shows all games.
+b303103c	Enable Beta
+2b9eceb7	Enter
+ca56cc77	Enter a game or app name. B cancels.
+832c8a35	Enter a nonzero unicast MAC address.
+ab461a46	Enter even width x height. 2560-wide is for streams up to 256 lines.
+112b34c7	Enter the PIN in Vibepollo or Sunshine.
+8769ca04	Enter the new folder name. B cancels.
+3592f590	Enter the new name. B cancels.
+b4cfe1f4	Escape
+1aafbf54	Excellent
+2ac4d2ff	Experimental 1080p30 (10 Mbps, Fast Decode Off). For low-motion content or desktop viewing.
+1940eda3	Experimental 720p60 (12 Mbps, Fast Decode Off). Needs strong network and decode headroom; 60 FPS not guaranteed on all hosts.
+121e7eb3	Experimental direct use of decoder memory by the GPU. Requires a compatible YUV layout. Applies next session.
+82117f28	Experimental queue and refresh cadence mode for frame pacing research. Baseline is the default.
+9f5ea558	Experimental: performance may drop on Xbox 360.
+31e78110	Explicit host/app ID flag. Desktop and resumed sessions skip the extra wait.
+9163b884	External DashLaunch plugin via S240 v3 memory beacon.
+aee8a6a4	FFmpeg (Stable)
+0837494a	FFmpeg is the stable default. System GPU is unavailable in this build and blocks connection. Auto uses FFmpeg. Applies next session; independent of renderer and saved stream profiles.
+e47b9b10	Factory
+e65445af	Factory presets remain unchanged.
+acd2efac	Factory profile
+b55ed79e	Failed to configure 640x240 D3D9 backbuffer
+8db6a2f1	Fast
+9806b4c0	Fast decode
+6b90b6a1	Favorite
+2550bba7	Favorite kept for this run
+07b3e447	Favorites
+5faf2385	Favorites full
+00cc5e17	Fetching game library...
+700869dc	File Explorer
+203b2a0f	File Explorer Settings
+9c030ed9	Filters small stick movements during streaming and rescales the remaining range. 0% preserves the original input. Does not affect menu navigation.
+80fe05fc	Find PCs automatically (mDNS)
+cfa86d24	Finding PC on the local network...
+b50388ca	Finding the PC...
+0b3d8edb	Fit to screen
+5d728758	Flags
+f9fef1bf	Focused game art
+30baa249	Folder
+0a6a5377	Folder Actions
+4a07f5b9	Folder is not empty. Remove its contents first.
+557f8efe	Folders First
+094bdcc6	Forget host
+7a4248fa	Forget host?
+4a7bcf97	Forget this console on this host.
+ba4e7226	Forward
+03093597	Frame Pacing (Experimental)
+05eb43af	Frames dropped
+abd51ee7	Frames per second (FPS)
+0de44cad	Frames received / decoded / shown
+10b28a8c	Full
+bb08d10b	Fullscreen
+cffb5385	GPU Smooth (Experimental)
+7953396c	GPU UI textures (pixel payload)
+a88fd893	GPU glyph atlas
+54180cb0	GPU image processing, separate from the H.264 filter. Quality keeps smoothing; Auto Quality may use Fast after measurement. Changing it keeps Fast Decode and selects Custom. Next connection.
+6b5cb8f5	GPU pipeline pressure
+001dae84	GPU post-deblock
+5cf47a60	GPU scaling filter: Auto, Point / Nearest, Bilinear or Sharp-Bilinear.
+40e9b690	GPU: the Xenos GPU converts and scales each frame (fastest). CPU modes are fallbacks if the GPU path misbehaves.
+9be4f7bd	Game overscan
+d00e4da3	Game profile not saved
+9d9d7f37	Game profile saved
+380261c1	Game profile unavailable
+b33e9341	Game stream profile
+493d8827	GameStream host
+9239ee2c	General
+61dedcf0	Good
+701c483f	Grid
+904216e8	H.264 slices
+d4c2792a	Hidden
+abec2970	High Quality (Experimental)
+1009312e	History and performance
+015d6a97	Hold Start + LB for 350 ms to press the Xbox/Guide button on your PC. The console Guide button remains unchanged.
+30cd206c	Hold for 2 seconds on one controller. L3/R3 mean clicking the sticks. The full shortcut is handled locally; the app keeps running on the PC.
+70f8bb9a	Home
+e19685a3	Home layout
+12b3b6f3	Horizontal position
+885cbc21	Horizontal size
+3960ec4c	Host
+d2e89210	Host Hub
+b1d8bb43	Host Hub shows your computers in a carousel. Dashboard keeps the classic Home.
+cd4e00c1	Host MAC
+ec87ed93	Host PC address
+c1a1342e	Host UUID
+790b83ba	Host actions
+dca507fe	Host details
+7db3f417	Host frame limiter
+b289ffb0	Host kept for this session
+1d70373a	Host nickname
+21f46e2e	Host offline
+5f6b0bd2	Host refused to start the app
+2390e31b	Host removed for this run. Could not persist the removal.
+44c57ca8	Host request failed
+b47cb3d3	Host settings
+67391deb	Host unavailable
+53103abb	Hosts
+99a1caa5	IP address
+50e19fda	Image
+6a3dc00b	Image Thumbnail Preview
+2e7dacb5	Image quality
+09af574c	Inactive
+6a747c9f	Include hidden and system entries when browsing storage.
+d3b6ced8	Incoming H.264 payload (last session)
+88760986	Incompatible t240.xex version (requires v2.0+)
+3bc6d13e	Increase speed toward the edge of the stick.
+47f15a3c	Increase until the resting stick reads zero. 0-30%.
+489f3251	Independent of streaming audio volume.
+18f99833	Inherit
+b568d47f	Input
+56be4efc	Input reaches full output at this travel. 50-100%.
+027c5250	Inspect console video mode, t240.xex detection and active 240p/480i output status.
+3da84b2d	Installed version
+2af62e42	Insufficient storage.
+c262b5b7	Integer Scaling
+7b4db7ef	Interface
+fed5a8fe	Interface layout
+fdf4d5d4	Invalid XEX2 header
+871c2bc6	Invalid host, application ID or coverage value.
+69c0ebe7	Invalid signature.
+31130d2a	Keep the current library filter and clear the search.
+9e73d421	Keep up to 32 small summaries on this console (16 KiB file). Old duplicates are discarded first. Written after stop, never during streaming. Off preserves existing history.
+73096040	Keep your Desktop preferences.
+573ddde5	Keeps a bounded log in RAM. Saves connection checkpoints and flushes logs after stopping/failure. Sudden crashes may lose unsaved RAM lines; saved checkpoints remain. Off by default.
+6662c40b	Keyboard
+5cf83b31	LT reduces speed to this fraction; RT boosts up to 2x.
+d540ca4d	Large Icons
+fec85c85	Last known IP
+7201a863	Last played
+56462f81	Last seen
+f8795e18	Last stopped session. H.264 payload excludes network overhead. Frame gaps are not packet loss.
+9fe8613b	Last stopped session: H.264 payload, decode queue age, drops, RTT and Moonlight FEC counters. Exact packet loss remains unavailable.
+c0f01286	Last stopped session: local input, network, decode, presentation and audio timing. Enable Diagnostic capture for a bounded 45-second report.
+451892cf	Latency / RTT
+c326d22c	Latency diagnostics
+7b45297f	Latest Frame Wins
+4ad48a02	Launch
+b60b8ee8	Launch XEX...
+1961c8a0	Launch Xbox 360 XEX?
+896f7bbf	Launch animation
+0bd9c6a2	Launch coverage
+e87ce832	Launch coverage could not be saved. Previous settings were preserved.
+8d8d615f	Launch coverage could not be serialized within its buffer limit.
+1489da4a	Launch coverage has reached its limit of 32 applications.
+d52615f1	Launch coverage write could not be verified. Check the storage diagnostics.
+972ad8d8	Layout
+8ae1c34b	Left
+c573c82d	Left / Right
+22b50848	Left Right
+e7fdc371	Left click
+9fd91fca	Left stick mouse speed. LT precision takes priority over RT boost.
+84deea1b	Left stick moves, right stick scrolls. LT precision, RT boost.
+0266cb7c	Left/Right: digit. Up/Down: hex value. A saves; B cancels.
+fb74bcaf	Legacy
+aa06854b	Legacy single-XEX installation detected. Install the permanent default.xex launcher package manually once to enable automatic updates and rollback. Your moonlight folder is preserved.
+b8100f5b	Library
+ffd5af3c	Library layout
+49ce5a22	Library menu
+23ba0d2c	Likely bottleneck
+ceeaa744	Limited
+b69aeb54	Live values from the first connected controller.
+34df0494	Loaded covers CPU / GPU
+166d4fb0	Loading apps
+5ab44e98	Loading apps from %s
+8e11dfe3	Log unavailable
+4fe62cdb	Logical texture payload excludes XDK allocation padding. Menu textures are released before video starts.
+d0b70842	Logs - current run
+7683d5e2	Logs - previous run
+69ecf3c2	Logs and report
+a124947c	Low
+473547e7	Low Latency
+99600300	Low uses at most 10% then 4% previous picture; Medium at most 15% then 7%. Motion/difference gates may bypass. This heuristic cannot guarantee clean history. Does not change refresh frequency. Next session.
+3e6d433a	Low-latency 540p60 (5 Mbps) with automatic Catmull-Rom GPU upscale.
+1a7afb4f	MAC kept for this run. Could not save hosts.tsv.
+bf58d17e	Manage
+4e836fdc	Manual
+f9d1a74b	Manual launcher installation required.
+a8df2fec	Maximum
+d404968e	Medium
+57f5f5ef	Menu
+60e6944c	Menu sounds
+12a9cafc	Menu volume
+50eff7bc	Middle click
+558287dd	Midnight
+5d398eef	Minimum
+a7b93d21	Mode
+19a532c8	Modified
+7779f51c	MoonX360 keyboard
+895c283c	MoonX360 types directly. Windows keyboard sends Win+Ctrl+O; Notification area only focuses Win+B.
+b73c199c	MoonX360 will exit to launch this executable. Unsaved changes will close.
+6aad3a59	MoonX360 will reopen through the launcher to apply the prepared update. Your settings are preserved.
+9b6484ea	MoonX360 will restore the previous verified executable on restart. Your moonlight settings are preserved.
+a1e34f91	More actions
+76cdb950	Move
+51b8a0fb	Moving files
+0f097348	Mute
+b9e78ced	Muted
+69a81a7b	My Computers
+7996cc1c	My Library
+6f78f544	My Profiles
+88a5b87e	My profile %d
+709a2322	Name
+1eee3afe	Navigate
+fb25dbe1	Negotiating stream...
+b29037da	Negotiating video...
+53ebc572	Network
+c9ce60f9	Network / host pacing
+84a8200a	Network RTT
+626fa0a0	Network diagnostics
+9544a780	Network jitter
+72df0daa	Network metrics, logs, decoder test, UI resources and recovery information.
+78bc44da	Network unavailable
+8de66c65	Network unavailable. Saved computers stay listed.
+d8eddd70	New Folder
+aab1ee4c	Next connection only: Auto uses 8 slices for 720p60, 12 for 1080p60. Overrides 8/12/16 are diagnostic requests, not guaranteed speedups. Decode workers: 3 or 4 in Decoder settings; rebuild FFmpeg when updating this version.
+078484e3	Next session only. 720p: 10/15/18/25 Mbps; 1080p: 12/16/20/25 Mbps. Changes the next session bitrate, not a network speed test. Compare queues, recovery, decode p99 and shown FPS.
+84c508a2	Next tab
+c400ec23	Next value
+d1d35057	Nickname, default host, automatic wake and removal.
+c9914d28	No apps here. Use Start to change view.
+776c1fc4	No client certificate
+448dfc61	No controller
+d4497ad6	No host set
+74539c00	No item selected
+3a5aa5b9	No preview available
+7bfe4d8b	No session summary for this host. Enable Session history in System and play a session.
+c16996e8	No sessions for this app
+0d27f886	No usable video
+b0300df5	Not advertised
+a5cb42ba	Not detected
+36f1f906	Not enough memory for a log snapshot.
+f383c7c1	Not enough resources to display the video. The connection was closed safely; reconnect with a lower resolution.
+6e95bdc3	Not measured
+2a2cd4b5	Not running
+431a15e5	Notification area
+1c388f14	Now playing
+9ce3bd42	OK
+0c377176	OSK
+8ad59861	Obtaining network address...
+d427135d	Ocean blue
+e3de5ab0	Off
+65e0bec0	Off by default (lowest GPU cost). On enables the Xenos post-deblock shader only when the host sends H.264 IDC=1. Never modifies H.264 reference frames. Next session.
+0c63bd3c	Off by default. GPU Smooth (Experimental) mixes two raw YUV pictures for two presentations after a selected decoded IDR. Cached pipeline and an extra YUV slot are required. Failure bypasses to Fast. Check smoothing-session.txt for actual blended Present calls. Next session.
+95b5e201	Offer 4:3 UI, 640x480 app target and 5% UI margin. Saves previous app display settings. Requires app restart; never changes console video timing.
+e01fa717	Offline
+e0049a66	On
+53c31186	On (Start + LB, 350 ms)
+88ffb706	On skips glow, shadows and animated backgrounds. Recommended for CRT.
+3827ccfe	On uses immediate focus changes and wallpaper replacement.
+9faa529c	On your PC, open Sunshine, Apollo or Vibepollo and enter this pairing PIN:
+10fc9b7e	On-screen statistics
+c3e839df	Online
+4143b853	Online / Paired
+3cd040ca	Online / Unpaired
+58a6908b	Only this saved host entry is removed.
+cf9b7706	Open
+4fa4fe6a	Open  >
+a1e55061	Open / Select
+9cf48e3e	Open File Explorer
+c9b6efd1	Open Keyboard
+7c865e8a	Open Library. Your recent games will appear here.
+1dabfe7d	Open history
+5ffdd1b8	Open history  >
+757d9251	Open settings  >
+6eb62ea7	Open stream settings
+1e479f57	Open the running app with X, then choose Stop app.
+06cd1799	Open this PC's Library first to choose its Desktop application.
+5bbc125e	Optimize game settings
+6446bc01	Optional vertical luma filter for measured 480i output and SD streams. No temporal IDR smoothing. May soften fine detail; compare on the TV. Falls back when unavailable.
+7fbf2ead	Optional. An offline host is sent a wake packet before connecting. B cancels.
+6bf5da9c	Options
+c0a8060f	Original
+b9dc2a4b	Other app settings, pairing and stream profiles are preserved.
+982543d0	Output %dx%d%s %.2f Hz | App %dx%d
+1853e6ce	Output Status
+0625c54e	Overwrite
+d3b60fe3	PC Guide Button
+5eee0f04	PC offline or unpaired: removes the saved PC from this console. Certificates are preserved.
+b2aa4035	PC responded
+100eac4b	PC setup
+3651fc0f	PC unavailable
+1bc55b64	Packet loss
+e94089c6	Packet sent and PC responded are different results.
+66fb7e14	Packet sent, but the PC did not respond. Check PC Wake-on-LAN support, power and network settings.
+09221347	Packet sent. Waiting up to 30 seconds for the server. B cancels.
+fb06270f	Page
+2537f88a	Pair
+fc525f8f	Pair a computer to start streaming.
+8d24c2e4	Pair first
+22fa6ab9	Pair new PC
+27cb02fe	Pair this console with the selected host using the PIN. Existing certificates are preserved.
+e57137a9	Pair with %s
+1aa70527	Pair with host
+3cd1b3d4	Paired
+5cca28b7	Pairing
+e5c856c0	Pairing PIN: %s
+ff9aa7b7	Pairing failed
+3e58c0d0	Pairing required
+db248300	Paste
+0596a4b2	Pending profile update could not be recovered. Check storage before managing profiles.
+63c90455	Performance
+2fb8000a	Performance Advisor
+b151fef8	Performance Overlay
+cb523e48	Performance analysis
+d7900d54	Performance history
+df02a635	Periodic picture refresh
+291ee371	Permission required
+32b1d5a7	Pipeline
+e5605a26	Pixel-to-pixel (1:1)
+5d12bd53	Play
+aaccc1f9	Play / Connect
+6f11cd06	Play a session to create a summary. History is saved only after streaming stops.
+029f2b6b	Play audio on PC
+14109fb2	Play now
+d1bdf068	Play this app with Session history enabled to see its measured performance.
+3cacb3ca	Point / Nearest
+29e19d7f	Pointer and scrolling
+9b56f692	Power action cancelled. Check storage and try again.
+2ebc2b61	Power action unavailable
+028225c4	Precision speed
+f9042f0d	Prepare the next session: profile, video and audio.
+66ea81c6	Preparing audio...
+aaaf492a	Preparing connection...
+ae120bfc	Preparing controller...
+660e3329	Preparing this console's client certificate...
+10569dcc	Preparing video decoder...
+556e34c2	Preparing video...
+5447e013	Press A
+06435901	Press A to re-check current console video and plugin state.
+b077040b	Press A to reconnect or B to return. The app stays open on the PC.
+0021a1df	Press Y on Home to choose or add a host.
+f1009603	Press Y to choose or add a host.
+f1fbb2b4	Preview
+346396d4	Previous version restored.
+cf7d58d9	Previous wallpaper preserved. Check storage availability.
+8ed25ab7	Previously paired
+c030274f	Profile actions
+add2a178	Profile management
+8828191c	Profile not applied
+9ec349d5	Profile not saved
+1799a790	Profile saved, but the current selection could not be saved. Select it in Stream Profile.
+386cd485	Profiles not loaded
+bc6c88db	Properties
+a60f2c73	Quality
+be75007e	Queue age / peak (last session)
+7ed2d72b	Queue backlog
+c40810f5	Quick Actions
+ed9a0668	Quick Menu
+22cf3213	Quick menu style
+e6d810e7	Quitting app
+b668d988	RECOVERY
+2ec1b000	RTP packet size
+cfaeada6	RTP packet size, PC game optimization and bitrate comparisons.
+b78a6d1c	RTT
+5080a229	RUNNING
+26478f4c	Raw input
+20c7c552	Ready
+fb424dee	Ready (480i + t240.xex verified)
+b2d62cb3	Ready to play?
+76eec760	Recent
+93962179	Recent Games
+f9c7f576	Recent Sessions
+d9e30e5a	Recent app
+3a63bf67	Recent sessions
+dd3e9b12	Recent sessions, recording, performance analysis and on-screen statistics.
+27cd7bbc	Recommendations separate RTP/FEC reconstruction pressure, decoder overload and frequent-refresh risk. No automatic reconnect or mid-game parameter changes. Applies after sustained evidence.
+e13033b3	Record session history
+ea924f72	Recovery
+6cbd0177	Recovery active
+7f0729a9	Recovery information
+aa64fcff	Recreate
+b1ceaa11	Reduce Effects
+b331f2cf	Reduce Motion
+56e3badc	Refresh
+31abca6a	Refresh Aligned
+8da464bf	Refresh Picture
+c729999d	Refresh host
+3aea0739	Refresh smoothing
+eec208c7	Refresh, pair, quit or unpair the active PC
+bb219663	Refresh, pair, quit or unpair the current host.
+cd5af734	Release notes
+fe894866	Remember Last Directory
+e963907d	Remove
+ea7f453c	Remove a favorite first (limit 32).
+8b9da771	Remove favorite
+17186bf7	Remove pairing
+e9b8d54b	Remove saved host
+5da2fd48	Remove saved host?
+90e21255	Remove the automatic profile for this game.
+66ab472d	Removes this cache entry. Certificates are preserved; discovery may find the PC again.
+d3f4cb89	Rename
+3d21d6ca	Rename item
+2a04c805	Rename profile
+5b8945b4	Render time per frame
+e72008fa	Renderer
+8fc019d4	Reopen the last browsed folder on next launch.
+1b6946cc	Report not saved
+a77eaa4a	Reported by Xbox video hardware.
+c26bf60f	Requested
+e0611f81	Requested Xbox audio output and simultaneous playback on the PC.
+4fb0149d	Requested bitrate: 1-70 Mbps. Changing it keeps the current decoder and image settings, then selects Custom. Applies next connection.
+1b6b2965	Requires PC firmware, network adapter and power settings that support Wake-on-LAN.
+0cba90c4	Requires console 480i (60 Hz) and verified t240.xex v2.0+.
+44c57abd	Reset
+91120b6d	Reset CRT Settings
+819e3503	Reset CRT Settings?
+03b7924c	Reset Explorer Defaults
+639555de	Reset app settings
+ddfb12fc	Reset app settings?
+f5546dd5	Reset appearance
+308efa74	Reset calibration
+929c72de	Reset horizontal and vertical image position offsets to 0 px.
+67431dee	Reset only Desktop controls and its automatic launch binding.
+5153d646	Reset preferences; keep saved PCs, pairing and named profiles.
+39c90eb7	Reset to default
+b134bd55	Restart
+b67e175b	Restart MoonX360?
+87348977	Restart Xbox
+f020de93	Restart app
+75e066a6	Restart app?
+5540b532	Restart cancelled
+f531edc7	Restart console
+af2c3d8e	Restart now
+e3414eef	Restart now to restore the previous version?
+143579b5	Restart or shut down the Xbox after confirmation.
+e4285e46	Restart required.
+bdc23a52	Restart the app, reset preferences or manage Xbox power.
+3b9236b2	Restart the console after a confirmation. No action is sent to the PC.
+dfb952d6	Restart unavailable
+3cbe6d6b	Restore
+5d8f0ea7	Restore CRT Picture scaling filter, clarity, aspect ratio and position defaults.
+500b0711	Restore CRT position, size, overscan and integer scaling to defaults.
+42498a90	Restore Desktop defaults
+b471bee8	Restore Desktop defaults?
+4fc93852	Restore File Explorer view and behavior preferences to defaults.
+73c291a3	Restore Scaling Filter, CRT Clarity, Aspect Ratio, Screen Position and Safe Area to CRT defaults.
+7ca5391b	Restore both sticks to 0-100%.
+2cf14ecf	Restore default view, sort and safety preferences.
+c0aa7074	Restore only the app target, layout and UI margin saved before CRT setup. Other preferences remain unchanged. App restart required.
+42a3b6d1	Restore previous app display
+4b784053	Restore previous version
+ea7e7e07	Restore previous version?
+3edfa161	Restore the original geometric background and green accent.
+f07d1268	Restore unavailable
+b3bd0b5a	Resume
+a3512356	Retry connection
+ad764a39	Retrying with stereo...
+356e92f7	Return without changing console power.
+cfa4b2f6	Return without changing settings.
+d8c75494	Review availability, pairing and recommended checks.
+954daa8b	Right
+68233939	Right click
+59c9c6b6	Right stick scrolls vertically and horizontally.
+4d78ec7d	Roots
+1cafa7f6	Run action
+92b1bb86	Run analysis / details
+6ecaed96	Run test
+38d22722	Running app
+399e8193	Running on your PC
+11468499	Safe profile selected
+efc007a3	Save
+e252f56d	Save as new profile
+12542844	Save current as new profile
+2416cf00	Save effective stream, decoder, presentation and audio parameters as a new named profile.
+6cbb34d1	Save global launch preferences.
+3820207f	Save only this host and application.
+082be225	Save preferences and reopen this app. Does not restart the Xbox.
+f597c0e8	Save profile
+49c8333d	Save profile changes
+997d2863	Save session report
+1a35421b	Save settings and perform the selected power action.
+08a3b1f7	Saved PCs, host actions and automatic discovery.
+57caa469	Saved PCs, pairing and named profiles were kept.
+340d20b0	Saved and discovered PCs
+4ae3f065	Saved checkpoints show where execution stopped, not a crash backtrace. A sudden crash can lose the RAM log. Enable Diagnostic capture before reproducing a problem.
+a5924d12	Saved hosts available. Y searches again.
+3c7f9c93	Saved profile
+64444c51	Saves last-session.txt in the moonlight folder after the stream stops. No disk writes or extra drawing while streaming; overwrites the previous report.
+29cedb99	Scale by integer multiples to preserve crisp pixels with letterboxing and pillarboxing.
+253f48af	Scaling Filter
+79c3cf69	Scaling filter, clarity, aspect ratio, screen adjustment and output status for CRT displays.
+734a1410	Screen Adjustment
+090a3c80	Scroll
+1a588b2a	Scroll speed
+bce06414	Search
+1c9edbab	Search library
+b18a8628	Searching network...
+bb6f4a2a	See analysis
+f533a085	See measured details
+85982229	Select
+a1caf6bf	Select a PNG or JPEG image from local storage.
+eee8cd61	Select a valid PNG or JPEG up to 2048 x 2048 and 8 MiB.
+c5666fa4	Select an image with Choose wallpaper, or copy home-wallpaper.png to storage.
+20e97c98	Select folder
+52c6d0a3	Select image
+5fbb82a7	Select this PC at application startup.
+2ac5ae73	Selected network address.
+4248b561	Sending wake packet...
+2705340c	Sends the standard GameStream sops=1 optimization request. Resolution/FPS use mode=WxHxFPS; host support determines game/display changes.
+031cfc25	Sensitivity
+8c66ee8b	Server identity
+6319fa38	Set a valid host MAC first.
+241f4d7b	Set the MAC for the network adapter that supports Wake-on-LAN.
+c7f73bb5	Settings
+f9aed2bc	Settings kept for this session
+87b5a3d8	Settings not reset
+e0eb91a8	Settings not saved
+9050592b	Settings reset
+f5aee839	Shared video frames
+05881834	Sharp-Bilinear
+469d5b18	Shift
+1381284a	Short sounds for menu navigation and actions.
+90c93523	Shortcuts
+efe6b0ad	Show File Extensions
+0faf790c	Show File Sizes
+9f00f750	Show Hidden Files
+1aeb1f84	Show Preview Pane
+338d44b4	Show actual UI resource usage.
+3ddd33dc	Show the right-hand details and preview panel.
+136b4083	Shown FPS
+7485223a	Shows measured FPS, local drops, decode/render time, RTT, host processing, video payload and queues. Text updates once per second; one extra GPU quad per shown frame. Off avoids this cost. Applies next stream. Frame gaps are not packet loss; payload Mbps is not total link bandwidth.
+e7503965	Shut down
+aba787e0	Shut down Xbox
+eb901ab9	Shut down console
+eeb1f117	Shut down the console after a confirmation. No action is sent to the PC.
+f5171c93	Sidebar
+6250022a	Signed updates are verified with Ed25519 and SHA-256 over validated HTTPS.
+de72ea9e	Simple
+7b02aacc	Single stick
+b7152342	Size
+dd43b59e	Sleeping
+7f93ca7e	Smooth
+f20dae1b	Smoothing strength
+09f8bd61	Soft violet
+9ad05227	Software
+8565b148	Software frame fallbacks
+e5d6de68	Solid graphite
+311158ca	Sort By
+6f7105d2	Sort By...
+5798e537	Sort Direction
+5b5417c8	Sort Order
+1a0143dc	Sort by Date
+5fa54130	Sort by Name
+40aebef7	Sort by Size
+0f6b29e0	Sort by Type
+6d8c9b12	Space
+d96e5b2d	Stable
+8478f241	Stable identity received from this host.
+2dfa6607	Standard
+b18f262a	Start in Desktop Mode
+67a04c79	Start now
+c4bd3251	Start playing
+2b9b7b2f	Starting %s
+439e1be0	Starting %s...
+b35130d5	Starting application...
+bae7d5be	Status
+f4f390b6	Stereo
+a952ad1e	Stereo by default. 5.1 requires a configured surround output; unavailable outputs use stereo.
+7f49d722	Stereo fallback: XAudio2 could not create a 5.1 source.
+de11d165	Stereo fallback: XAudio2 output has fewer than six channels.
+bc6ecf98	Stereo fallback: configure a 5.1 output in the Xbox dashboard.
+034f2b64	Stereo fallback: host negotiated stereo.
+bfa464e2	Stereo fallback: output capability query failed.
+41460eba	Stick
+604a4a84	Stick calibration
+4ce5778e	Stop app
+34894b23	Stop on PC
+6ae7e494	Stopping app
+182bcf5c	Stops the app on the selected PC.
+80084724	Storage Drives
+0f0e378b	Storage operation failed. Existing memory was preserved. Restart to recover any pending profile update.
+df063869	Stream
+d1d9c507	Stream Profile
+46685bcd	Stream Settings
+6f33c98d	Stream compatibility
+c0a0b637	Stream ended
+d721f4ad	Stream settings
+208aec84	Streaming interface
+c33ef255	Streaming recommendations
+b148ed24	Stretch
+750e0741	Switch to Beta channel?
+799ee88e	Switch window
+22ad664e	Symbols
+bc0792d8	System
+bff06104	System GPU (Experimental)
+9c5249f5	System GPU is unavailable in this build. The private H.264 ABI, motor lock and safe GPU drain contract are missing. Select FFmpeg (Stable) or Auto.
+dbb67ccd	TV CRT (4:3)
+fe06eb64	Tab
+4ab7fcfe	Tail not measured
+6c1d4e53	Taskbar
+9e155c0c	Technical diagnostics
+c3328c39	Text
+efb2c594	Text could not be queued. Try again or use Windows keyboard.
+9ccbd022	Text only
+19a6847f	The IP address of the PC running Vibepollo or Sunshine.
+28fba7e5	The PC at this IP has a different identity. Choose the intended PC again in Hosts.
+84081cb5	The app keeps running on the PC. Use "Quit running app" to close it.
+13df32ab	The assigned saved profile is missing or unreadable. Current stream settings will be used.
+7288b19c	The certificate couldn't be created, so pairing isn't possible.
+fbe1bbbd	The console did not accept this action.
+6fdf9f81	The host computer stays on.
+9bb76eb3	The host is paired. Check host encoder availability, firewall and streaming ports. Try stereo and a lower stream profile to isolate the failure.
+122ee184	The host no longer authorizes this device. Check its pairing and permissions on the PC.
+941dddf2	The host sent an unsupported stream size. Choose even dimensions up to 1920x1080, or up to 2560 wide for streams up to 256 lines.
+7df65d37	The opening timed out without usable video. Check the PC and reconnect.
+7fbd793a	The operation was not started. Free resources and try again.
+89a9802a	The random number generator couldn't be seeded.
+d36f90ee	The selected GameStream server is available.
+e689fc63	The storage device reported insufficient space. Previous settings were preserved.
+a797e309	Theme
+4ae6c97d	This PC has no MPEG-2 support. H.264 was used.
+708f75bb	This app has no active session on the PC.
+d0408127	This diagnosis does not change host configuration or permissions.
+60db81ce	This folder is empty.
+d29992ad	This system or app folder is protected.
+93f2967a	This update requires a newer permanent launcher. Please install the latest release package manually. Your moonlight settings and pairing keys will be preserved.
+afa38b7b	Timestamp Paced
+d5e14b06	Toggle
+042c862e	Try again
+8807c2b3	Turn off
+26563efc	Turn on
+3deb7456	Type
+aabf5035	UI resources
+d34c04eb	UI safe area
+2c9c1f79	Unavailable
+24f1daf0	Unavailable (480i)
+db342a53	Unavailable (enable Detailed overlay)
+bc7819b3	Unknown
+a391f513	Unknown / insufficient evidence
+afabdc7d	Unknown compatible host
+9c293ad4	Unpair
+6ff2eea9	Unpairing
+ef59cb13	Unstable
+d87f48b0	Unsupported stream resolution
+0ff59ecd	Up / Down
+24885aff	Up Down
+21f1865b	Update available
+3dcd27a1	Update available.
+ae939b95	Update channel
+1fd080d5	Update ready
+0d485f2d	Update state is corrupt.
+f2f8570d	Updated
+db78ac2b	Use CRT (640x480)
+f728f236	Use current settings
+2228da44	Use even width and height, e.g. 1024x768
+0643eecb	Use profile
+e21eed6e	Use, edit, rename or delete profiles from Stream Profile.
+c785dc24	V-Sync
+cb213c25	Verified XEX2 executable
+60ba67a5	Verifying update
+29e9b4d6	Verifying update.
+f2a31e6a	Vertical position
+cd9ef308	Vertical size
+bc17c1f0	Video
+f4b1ad83	Video Refresh & Recovery
+b1cfe69d	Video bitrate (Mbps)
+534048d6	Video codec
+54953c82	Video decoder
+e00390b3	Video decoder unavailable
+80daadb5	Video presentation: Fit to screen (default), Pixel-to-pixel (1:1), Crop to 4:3, 16:9, Stretch or Custom.
+99cab3ce	Video ready
+6942b82e	Video resolution, frame rate, bitrate, adaptation, V-Sync and image quality. Applies next connection.
+32c6ff11	Video stream stopped
+69bd4ef9	View
+f930cc9e	View analysis
+4c3958dd	View logs
+9d291775	View metrics
+972c8f47	View usage
+002eec34	Virtual Keyboard
+7209c1d7	Virtual display
+3b18e8e3	Volume
+558dc155	Wait for the TV's refresh before showing a frame (no tearing). Off gives slightly lower latency.
+33d30632	Waiting
+3468726d	Waiting for audio...
+07cc2aeb	Waiting for first frame...
+ae2b7a64	Waiting for first video frame...
+faa33563	Waiting for the PIN on the PC. B cancels.
+6ea4d9cb	Wake / Connect
+8cc7ad52	Wake PC
+85117b74	Wake when connecting
+0660b0e9	Wallpaper not loaded
+6e416145	Wallpaper not saved
+22a69dd7	Wallpaper saved; the background selection could not be saved.
+c7207074	Warm amber
+7caae989	Warning: timed out waiting for 480i restore confirmation
+f7def552	We couldn't find this PC on the local network.
+4973f4c5	Win
+26d9c28d	Windows
+bc261c05	Windows Explorer
+f8503997	Windows keyboard
+2e581616	Wireless Stable
+e75b8145	Xbox 360 analog output unavailable on host build
+fef4ce5e	Xbox Guide open (480i safely restored)
+5226702f	Xbox audio output
+2dc8bd2d	Xbox green
+79c83ff3	Y opens your selected keyboard. MoonX360 keyboard is the default.
+68680fa2	You're up to date.
+e3058cac	Your PC
+1e0d3c57	Your games
+b5b264d4	Your streaming PC
+f79a2222	controller
+49ca30df	controllers
+4979d619	drive
+147d9c57	drives
+f8d3a79f	for Xbox 360
+86dd1cf4	host
+aa560563	launch-settings.tsv has invalid data or checksum. Previous settings were preserved.
+63432a00	launch-settings.tsv uses an unsupported version. The file was preserved.
+835f3b50	selected
+2a81727d	t240.xex did not confirm 240p mode switch
+a1abd0fb	t240.xex plugin
+fe443aef	t240.xex plugin not detected
+bd25e2f2	Sustained RTP/FEC reconstruction pressure. Try a lower bitrate next session; the local link does not identify the complete host path.
+792fdf50	Decode pressure with a growing queue. Try 30 FPS or a lower resolution next session. Frequent picture refresh may add stuttering.
+ffe08d39	Frequent picture refresh with a backed-up queue may add stuttering. Try a longer refresh interval (2 or 5 seconds). This does not establish the cause.
+15d5128a	The address belongs to a different PC. Its identity was rejected.
+a4ea7bba	This legacy host has no saved server identity. Reconnect at its known address or choose the PC in Hosts to upgrade it.
+13701b57	Keep the existing saved record.
+9141aecf	Streaming PC
+357ad5a2	Full PC (5 rows)
+0b0611b6	Compact (3x10 letters)
+e931629b	Direct (real keys)
+46299284	Compose & Send
+a359ac00	Keyboard layout
+26d3db80	Full PC has Windows/Ctrl/Alt/numbers. Compact shows 3x10 letters (best for Dual-Stick). L3 switches anytime.
+4ea91ad0	Typing mode
+febdbeda	Direct types keys and Windows shortcuts live. Compose drafts text first with autocomplete. Back toggles live.
+9ffe6d0c	Experimental MPEG-2 1080p60 (30 Mbps). Requires a compatible Sunshine host and wired connection.
+9570b147	This changes only the app render target, interface layout and UI margin. App restart required. Physical component output must be 480i, TV 16:9 mode Off.
+55da5389	Use CRT layout
+d10a68f1	Display settings not saved
+974569e6	Current app display settings were preserved.
+9112d7b6	Restore app display?
+145ef92a	Use even width and height, e.g. 800x600 or 1024x768. 2560-wide is limited to 256 lines.
+610c732c	Could not reopen the launcher executable.
+7c014daa	Download update?
+3a6133da	Auto (Xbox language)
+b99ef860	MoonX360 / Xbox 360. Based on Xenonlight and Moonlight (GPLv3). Components: FFmpeg, mbedTLS, Monocypher, Opus, ENet, nanors and stb. Inter Regular/Semibold: SIL Open Font License. Full licenses are included in the release package and source tree.
+264b03b7	This PC recognizes the console. App launch and input depend on this client's permissions on the PC.
+c06d4ecd	Requested / decoded
+4f986e55	Recommended: Standard / 720p30 / 6 Mbps. Apply changes only the next connection.
+ec561ade	Standard / 720p30 / 6 Mbps. Applies on next connection.
+f5cf42ed	Saved stream resolution is unsupported and was preserved.
+813d22ad	Game no longer available
+36c05bad	480i / 60 FPS / 3 Mbps
+24f096b2	Return
+52c871ea	Connection timed out
+af54c5c5	Stream negotiation exceeded the time limit. Check the PC and try again.
+ee8b2ee0	Next-session recommendation
+cec5fea1	Video stalled
+23952c20	The session stopped safely. Reconnect with the current settings?
+6988b16a	Reconnect
+5a157c22	Switching application
+d0028637	Checking application
+e3ca69ef	Waiting for the PC to end the previous session.
+480a10fb	Validating the app on the selected PC.
+e0cc4afd	Couldn't start app
+4dae65a2	The operation timed out or the selected PC changed. Refresh and try again.
+10249d35	Keep current profile
+9a976fc2	Selected
+0215f424	No saved settings will change.
+de16889a	480p60 / 4 Mbps
+58d0f500	Use for this session: 480p60 at 4 Mbps, 768-byte packets and full H.264 deblocking.
+c76f5619	Wireless Xbox link
+e88bf4c6	Open MoonX360
+0ca51fd6	Open the normal Home and library.
+cdac2610	Return to Dashboard
+26ba5138	Disconnect and close MoonX360.
+17c6f2e0	Saved host not found
+10aa98af	Connecting to Gaming PC...
+e8c9a641	Pairing certificate unavailable
+912f9556	This PC is not paired with MoonX360
+b0db88e3	Direct Launch ended
+4c182d64	Missing profile (Smooth fallback)
+b9e1a5ad	Use game/current profile
+fdc3b4f6	Store only the profile identifier; later edits are used at launch.
+36dffffe	Shortcut profile
+08f79c7a	Keep shortcuts
+6d6fb829	Persistent Artwork Cache
+c9181874	Keep validated Sunshine thumbnails on disk between launches.
+a269b081	Cache Size
+2dbaf838	Disk limit; memory stays limited to visible and recent covers.
+717c1a94	Refresh Artwork
+d0c3bca9	Recheck visible artwork in the background when the library opens.
+e151d23f	Clear Artwork Cache
+d9d2fa5e	Delete only moonlight/cache/artwork files. Pairing, profiles and shortcuts stay.
+33118ad6	Cache Usage
+033e33e0	Validated thumbnail cache on this storage device.
+77f3a602	Memory hits, disk hits, downloads, failures and stale artwork used.
+1cb834b4	Artwork Cache
+b28efd50	Artwork settings not saved
+dc3482ea	Check MoonX360 storage permissions.
+0e91ef29	Artwork refresh queued
+d1903b6f	Visible covers will refresh when the library opens.
+723d13ba	Keep artwork
+9f2a340b	No files are removed.
+719ea396	Clear
+daf14ce3	Delete artwork cache
+8265a7cb	Only moonlight/cache/artwork is cleared.
+ee42d61f	Clear Artwork Cache?
+8663301a	Artwork cache
+42e21913	Cached artwork cleared.
+119cfc3d	Some artwork files could not be removed.
+38ff9cf6	Folder unavailable
+494b1f14	Too many items in this folder. Use manual path entry.
+6902362b	This device or folder is no longer accessible.
+68c6d1a7	No storage devices
+7877030f	No accessible file mounts were found.
+8920b204	Empty folder
+b3616b75	Select Aurora Folder
+6020dda2	Select Aurora folder
+d20c3baf	Select this folder
+97bafaba	Create Folder
+6e157c5d	Create
+6b4d0877	A enter the new folder name with the Xbox keyboard.
+56a6ea9a	Folder >
+81b80b22	Select XEX
+524f09ab	The selected folder is no longer accessible.
+cb0b5d9a	Folder not created
+ce74b7f8	Check the name, path length and device availability.
+e78ddbd2	Keyboard unavailable
+0010eb42	Could not enter a folder name.
+2597faa2	Path too long
+d050afba	This path exceeds the shortcut path limit.
+547ddddd	The device or folder is no longer accessible.
+3075e4b8	Invalid Aurora XEX
+6df99981	Invalid Xbox 360 XEX
+6eb4ff9e	Selected file could not be opened or has no XEX2 header.
+52a01156	Different XEX selected
+af3ee613	Installation path could not be detected. A browse | B cancel
+f17af005	MoonX360 path not detected
+8fee7ec4	Select MoonX360 XEX
+8164f536	Shortcut not created
+24a0a08b	MoonX360 XEX Path
+677c8639	Shortcuts Folder
+6e3de6b9	Aurora Path
+5d9e16a7	Navigate with the controller. X selects the current folder.
+03c55b6e	Auto-detect MoonX360 Path
+c5ba488c	Auto-detect Aurora
+80628bd7	Detect
+bf161c6c	Known paths, then a bounded search. B cancels.
+0e0b7a73	Edit manually
+db355c29	Advanced fallback for a drive path.
+81a9ef99	Restore the original configured path.
+c924e1ad	Select Shortcuts Folder
+4a4e2cea	Path not detected
+fb023e4b	Aurora search cancelled
+415a1849	No path was changed.
+6a0c2c62	Aurora not detected
+0059e4f6	Invalid path
+433901ce	Check the drive, folder and XEX. The XEX must match this MoonX360 installation.
+a00b4c34	Aurora Integration is off
+af73afbb	Enable it under Settings > Advanced > Aurora Integration.
+91d31957	Saved PC required
+b30e3395	Connect to a PC with a persistent host ID first.
+ff4fc027	Profile
+81abf073	Recreate Shortcut
+ec9f9bff	Create Shortcut
+37594ba4	Writes the shortcut for this host and App ID.
+84e5c0d7	Delete Shortcut
+a1292fec	Only MoonX360 indexed files may be removed.
+2a5ffe0b	Xbox 360 Metadata
+9263ecb2	Optional manual Title ID for metadata only. The shortcut XEX remains 4D583353.
+18fbbc7a	Refresh Aurora Metadata
+1b73297f	Update display metadata without recreating Direct Launch.
+141bd2b3	Aurora Display Title
+61e2f946	Edit the Aurora name without changing the launch link.
+a53f3439	Aurora Description
+6f695ef4	A real description is preserved by the Aurora sync script.
+f3734447	Aurora Shortcut
+dc4ea0e6	Shortcut recreated
+ee06c40c	Shortcut not recreated
+919fa88f	Aurora shortcut created
+3578f7c8	Delete this Aurora shortcut?
+ad423cf2	Other files in its folder are preserved.
+50b23607	Shortcut deleted
+81e14c4b	Shortcut not deleted
+e3f57e0d	Invalid Title ID
+6d636aaa	Enter exactly 8 hex digits or leave empty for None.
+39617ed4	Aurora metadata
+e18869cc	Enable it first.
+e9bdfa38	Pair this PC first.
+3d128865	Reading Sunshine apps
+c346956b	App list unavailable
+8592cca4	Could not read apps from this PC.
+4d300a76	Create All complete
+4aa44177	A Details | X Delete | Y Recreate
+950d2c92	Missing files
+b1a853d4	Only indexed MoonX360 shortcuts are shown.
+ad98089e	Create All
+45364fc8	Read the selected host's Sunshine app list.
+97f32d67	Delete All
+8b03acec	Remove only indexed MoonX360 shortcut files.
+9b63b785	Clean Missing Shortcuts
+7eac86be	Clean index
+5bfe35bb	Remove entries whose link and XEX are both missing. Aurora database is untouched.
+6695a203	Aurora Shortcuts
+bc11b502	Only its indexed files will be removed.
+edb07c41	Aurora shortcut
+e6cd6655	Recreate shortcut
+c54a1dfd	Delete all MoonX360 Aurora shortcuts?
+4b7d854f	Only shortcuts created by MoonX360 are removed.
+b8420c26	Delete All complete
+bbba8413	Found
+92185dc5	Missing
+77f82bd4	Detected candidate
+475c8486	Not found
+192c43dc	Enable Aurora Integration
+f440feac	Off by default. Enables shortcut creation and direct launch.
+4240a0ac	Enable Direct Launch
+abab27e8	On by default when integration is enabled.
+72bcd76f	A browse. Status is shown below.
+2ef31d2e	A browse or auto-detect. Status is shown below.
+ab1057a5	Default Shortcut Profile
+2d8b3d6b	Use game/current, factory or a saved profile.
+51c3fe93	Aurora Location
+5fb6abe2	Common locations are detected; edit if installed elsewhere.
+8666024a	Shortcut Status
+d2663664	Only MoonX360 files are counted; Aurora cache state cannot be verified.
+cde92be9	Manage Shortcuts
+f97cad0e	Create All Shortcuts
+9a9f7a9b	Read apps for the selected PC.
+6b39216e	Never edits Aurora's database.
+f6af894c	Aurora Cache Handling
+9525ae17	Safe
+26a32922	Both modes leave Aurora's database intact; use its cleaner or rescan.
+34a0bc52	MoonX360 XEX Status
+ea5fbf48	Found means the file opens with an XEX2 header. Shortcut creation also verifies this installation.
+a96b213b	Shortcuts Folder Status
+17f1f260	Missing folders can be created through Browse > Create Folder.
+1407b2da	Aurora Path Status
+fa0960a8	Refresh All Aurora Metadata
+b8bdfb3d	Rebuild display metadata sidecars without changing any shortcut XEX or launch link.
+ad917db4	Install Aurora Metadata Sync
+fd6c3ebf	Install
+ebc2f0d1	Copy the MoonX360 utility to the configured Aurora installation. Run it from Aurora Scripts.
+c0cb6882	Aurora Integration
+2d477f68	Aurora metadata sync
+ca375c23	Aurora settings not saved
+6e46a0f1	Never played
+3e6d290c	Cached games and covers remain available offline.
+a816ec41	Input poll interval
+c887fe88	Poll and state work
+17f06cfd	Sample to Moonlight enqueue
+69dc7eb7	Moonlight queue to send
+57231357	Controller local latency
+b9845cab	Input queue depth (sampled)
+3f5bb4b7	Holder age at dequeue
+39cf9aef	Oldest queued holder age
+b4499187	Input send work
+56fcefb9	Observed RTP gap wait
+7005c9a1	First packet to FEC block
+a697956f	Host-reported processing
+88958ff3	Decode queue depth
+0cde3e3d	Decode queue age
+de4c8d06	Last decode / Present age
+547b518e	Total YUV transfer
+d28455b7	Cached texture slots free
+72d28308	Ready to Present call
+234feb76	Present call CPU
+5853bee5	Audio queued
+1f64502a	Opus decode
+f5138d95	Wake-on-LAN
+6cf4e5be	Send packet
+e4e0d18b	List Apps
+4db7606a	No List Apps
+8883709e	Launch Apps
+e65802bd	No Launch Apps
+20fae989	No Controller
+e1c6d9b5	Connect using the saved server identity.
+8503f2ee	Capability fields, rather than branding, select optional extensions.
+2da600bf	Version
+51e5a61f	The protocol version is separate from the host software release.
+1fb784f7	Offline status does not remove this console's credentials.
+50786788	Advanced network endpoint. Automatic rediscovery is the normal path.
+b9f2150a	Legacy / unavailable
+1ed77c3f	Protocol
+79a993fd	Enable Launch Apps or Controller Input for this client on the PC when denied.
+f08f2e4c	Driver not ready
+abf5f788	Uses the requested stream size/FPS. Host display configuration stays on the PC.
+4fb6fd57	Advertised host configuration; this is not a measured or negotiated stream rate.
+3b3290c7	Discovery
+ac9041e7	Automatic
+9f9bfc50	Bounded endpoint validation and same-identity LAN recovery.
+85cce246	Wake, rename, pair, forget or change advanced host settings.
+01b58a62	Removes the saved host. Client credentials and other paired PCs are preserved.
+db16e871	Host removed for this session
+e95c6f4d	Could not persist the removal. Check storage.
+69269a68	Starting MoonX360...
+53e70945	Pairing...
+8e370349	Starting app...
+d5a1e560	Ending previous session and verifying the PC...
+db1df6ff	Wired
+b4ec1067	Wireless
+abdb7e93	Unknown CRT output state
+64ed6ccd	Even H.264 dimensions; integer 2x horizontal (512x240) or 4:3 aspect inside 640x240.
+4143b8de	320x240 (Genesis/PS1/Arcade 240p)
+b2ce3d0a	Exact 2x1 integer scale into 640x240 physical 4:3 scanout; 2x2 into 640x480.
+5ae0c30f	400x240 (Widescreen 240p / Arcade)
+7e75567f	Even H.264 dimensions; 400x240 fits 1:1 centered in 640x240 or 5:3 DAR.
+774798f7	Even luma dimensions. Host encoder and texture pitch support require testing.
+5be94be3	640x480 (Standard SD CRT)
+431cae02	Validated stable baseline for 480i/480p CRT output without plugins.
+b154b1e4	640x240 (CRT Retro 240p)
+a48cb2c2	1280x240 (240p Super Resolution)
+d41b9572	Decoder accepts 1280x240; physical 1280x240 DAC scanout unverified on hardware.
+b1765185	1920x240 (240p Super Resolution)
+028a47d3	Decoder accepts 1920x240; physical 1920x240 DAC scanout unverified on hardware.
+63606217	2560x240 (Ultra-Wide Super Resolution)
+e07a9e8f	Experimental 2560x240 stream scaled for the existing 4:3 CRT output.
+20a2a22b	Dimensions must be at least 16x16.
+45d03571	Width and height must be even for H.264 4:2:0.
+8756589c	Height exceeds the 1080-line decoder limit.
+41a264a5	Width exceeds the 2560-pixel decoder limit.
+5794bda0	Widths above 1920 are limited to streams up to 256 lines.
+14052a4d	Unsupported stream dimensions.
+54e07aad	Invalid
+e7281fd9	Reset Explorer Defaults?
+8e377aa7	Folder copy skipped
+e788d4ca	Copy and move apply to individual or selected files only.
+c4e6ed95	Operation failed
+d51b53d4	Same destination
+63360889	Source and destination paths are identical.
+b1b0ec61	File already exists
+a1bf92ef	Cancelled
+23cd04f7	Partial destination files were cleaned up.
+64513b47	Delete failed
+a1928820	Protected item
+bb1826ee	Invalid name
+85aa47dd	Rename failed
+01e635f2	Desc
+d0442824	Newest
+c47bb88f	Oldest
+21f87533	Device unavailable
+f83b6fe3	Exit
+f11e1db7	Select / Mark
+55ec0418	Selected file does not have a valid XEX2 header.
+b9b4bbde	Launch failed
+0ac44ffa	Could not launch XEX.
+2c3cafa4	File
+8de85b44	Xbox 360 XEX
+0dafbd6a	Item or folder was not found.
+7ad0a078	Access denied by the storage device.
+5f675414	An item with that name already exists.
+bc9ca3ad	Storage read/write error.
+05f9452a	Operation cancelled.
+b1b3f641	Storage device is no longer available.
+23cfd25b	Not enough memory to complete this step.
+9e66a012	Path exceeds maximum length.
+e26309a9	Invalid path or file name.
+d0ac93be	Text preview (8 KB cap)
+960373f3	Text preview
+7f46580d	Malformed response from host
+d0160044	Permission denied
+2d39c4c1	Permission required. Open Sunshine, Apollo or Vibepollo on the PC and enable the required permission for this client (Launch Apps for Play, List Apps for the library, Controller Input for gamepads).
+fa75ded0	Host returned an error: %s
+ee24d418	Connection cancelled
+f46b431c	Could not reach this PC on the local network.
+842fb8ca	Host replied with HTTP %s
+d7f91827	Host sent incomplete or invalid server info
+44d5fc84	Host software is too old
+805b81b2	Pairing was rejected (wrong PIN?)
+af95ecc7	Host did not send its certificate (another pairing in progress?)
+d2634846	Could not parse the host's certificate
+6baa8ac5	Bad challenge response from host
+843b4df7	Bad pairing secret from host
+ebfa6199	Host signature check failed (possible MITM, or wrong PIN)
+4fb3a2c2	Signing failed
+955aec3e	Permission required. Enable List Apps for this client on the PC.
+c24f197f	Invalid app ID
+6191e8ac	Another app is running on the PC. Return to the app list to select or close it.
+98da4a62	The running app changed. Refresh the library before stopping it.
+2bd120b9	Host refused to quit the app or does not support cancel
+a45782bf	The PC did not confirm that the app stopped in time.
+e107e9fb	Session history, performance, technical diagnostics and Aurora Integration.
+fc908e28	Background, accent color, focus motion and menu sounds.
+e2e561fb	Video codec, shared video frames and decoder settings for the next stream.
+991630a6	Name, software, endpoint, pairing and advertised capabilities.
+a4a9a770	Validate the endpoint and recover the same PC on the LAN.
+8b5dbf50	MoonX360, upstream credits and bundled open-source components.
+64a431c4	Create and manage direct game shortcuts for Aurora.
+05e16681	Persistent Sunshine artwork, refresh and disk usage.
+2b390203	No accessible storage devices were found.
+519e3913	Path
+bc81524a	Direct
+47da6f08	Compose
+81e165f2	Float Top
+dc6610e9	Float Bottom
+4a8ef699	Game Keyboard
+541e3748	Desktop Keyboard
+df10b2f4	Direct Typing
+a91f83cf	Switch Application?
+b256417d	Are you sure you want to launch this app? This will terminate the currently running app.
+7b5afd65	Any unsaved progress may be lost.
+9f3dbaa4	Switch App
+24f62485	Create Aurora Shortcut
+18e98df7	Manage  >
+82f4eb60	Create  >
+1369be9c	Open Aurora Shortcut
+c6a305db	Compatible CRT resolution not detected. Using selected settings.
+9c734cfd	Text Input
+404ea4fa	Type for suggestions
+42abedc4	Suggestions off
+935c910a	Right Stick moves cursor  |  Hold X repeats Backspace  |  R3 toggles experimental Dual-Stick
+e53249f4	Ed25519 verification failed
+63108b8b	Could not launch MoonX360. Return to Dashboard.
+f32e209c	MoonX360 Shortcut Error
+c7511f9f	Enter a drive path. B cancels.
+b39657c1	Enter one folder name.
+c87bb23a	Xbox 360 Metadata Title ID
+2823cad3	Enter 8 hex digits, or leave empty for None. No automatic matching.
+af72b29e	This changes Aurora metadata only; Direct Launch stays intact.
+9b0876aa	Internal HDD (Hdd1)
+ac60f99a	Internal Memory (IntMu)
+eb89b892	USB Drive 0 (Usb0)
+9591e4ff	USB Drive 1 (Usb1)
+a26a870f	USB Drive 2 (Usb2)
+49e7c61e	USB Drive 3 (Usb3)
+42b73c86	USB Drive 4 (Usb4)
+d92c84ba	USB Drive 5 (Usb5)
+d85f67e7	USB Drive 6 (Usb6)
+69782916	USB Drive 7 (Usb7)
+1578fdb2	USB Drive 8 (Usb8)
+cd92bf0a	USB Drive 9 (Usb9)
+edfe7037	USB Memory Unit 0
+831d8c46	USB Memory Unit 1
+baf808aa	USB Memory Unit 2
+51ff8b5e	USB Memory Unit 3
+1cbfc583	USB Memory Unit 4
+af7719f4	Memory Unit 0 (Mu0)
+c7506a28	Memory Unit 1 (Mu1)
+88a4154d	Dual-Stick
+10dc862d	Accents
+b6ee3ae3	Full PC
+4ec5847b	Compact 3x10
+7d33fa35	Direct mode: keys and shortcuts sent live to Windows
+86403f56	Back -> Compose
+052be23b	Text could not be sent. Try Compose or Direct mode.
+bff1a8f4	Win latched: press a key (e.g. D/R/Tab) or press Win again for Start Menu
+257ea73b	Disconnecting...
+7daf62f7	Stopping the session safely.
+0775aafa	 Save failed: check writable folder.
+a106d9a5	Recording armed
+25bee461	Invalid recording
+c2c4bcdb	Delete moonlight/capture.bin and record again.
+9b19a5a2	Read-only
+dd35487a	Writable
+9715d32d	Stream resolution
+ede41f84	Interface resolution
+9407e9ca	Interface language
+f797ad63	Resolution requested from the PC for the next stream. A: enter a custom size. Left/Right: common sizes. Interface resolution and the Xbox video output are separate settings.
+4b83ff4d	H.264 only: On skips the deblocking filter to save decode time, with softer edges. Off keeps the filter; under overload, automatic recovery may still skip it partially. No effect on MPEG-2. Changing it selects Custom. Applies next connection.
+3da44fc2	Video output the Xbox reports (read-only). HDMI, VGA or component mode is set in the Xbox dashboard.
+3ac2cab8	Resolution MoonX360 draws at, for menus and the stream picture: Auto, widescreen 480p, 720p, 1080p or 640x480 (4:3). The Xbox scales it to its video output. Applies after restarting the app; it does not change the cable or TV mode.
+5e41171e	Language of the MoonX360 menus. Auto follows the language set on the Xbox; languages without a catalog use English. Applies immediately. Game, PC and profile names and diagnostic logs are not translated.
+ca72af69	Asks the PC for a new full picture (keyframe) at the chosen interval: Off, 0.125, 0.25, 1-10, 15, 20, 30, 45 or 60 seconds. Separate from automatic error recovery, which stays active. Applies next stream.
+eb042949	H.264 decode threads. Four is the default; three use one per physical core. More threads are not automatically faster. Applies next connection.
+dd042159	Interface resolution, layout and safe area. The detected Xbox video output is shown separately.
+5e5d077a	Optional periodic full-picture requests. Automatic error recovery stays enabled.
+00fcad5b	Appearance, streaming interface, app display and interface language.
+be1373e5	The next stream records up to 600 frames / 40 MiB (about 10 seconds at 60 FPS). Record each requested slice count separately. Return here after streaming.
+9b0a02fb	Text not sent and kept. Start tries again; B cancels.
+94e354b1	PCs
+4fee0a06	Asc
+816c52fd	No
+5397e058	Yes
+1d4d43cc	Use
+b1b39260	Run
+79427ec2	FAV
+36f780fd	PC
+e4bee2a0	CPU optimization
+e1465d42	Legacy decoder
+5e115f01	Optimized
+ada811e4	Optimized uses the bit-exact H.264 deblocking, slice, CABAC and MPEG-2 motion paths measured on this console. Experimental adds MPEG-2 coefficient, clearing and transform paths still under test. Legacy decoder restores the previous CPU paths. Same picture either way. Next connection.
+71a664c1	1. Connect the phone to the same network as the Xbox.
+2215049c	2. Scan the code with the camera, or open this address:
+b11c1ca6	Animated background
+40257291	Back to keyboard
+fa4c0d45	Contours (original)
+44c542a6	Host IP address
+d7d929fa	Invalid IPv4 address
+609d7298	Mist
+77064d52	Phone
+8d3b49ca	Phone typing unavailable
+cf947f1e	Plain HTTP on your local network: do not type passwords here.
+b0930d57	Send to Xbox
+de4f3524	Sent. Check your TV.
+db0abd3d	Shader backgrounds for Host Hub and the Aurora/Midnight themes. Colors follow the theme and accent. Reduce Effects shows a still gradient.
+66986acf	The console has no network address yet, or ports 8360-8369 are busy.
+d8ca33f6	Type on your phone
+a37cf47c	Use four numbers from 0 to 255, e.g. 192.168.1.10.
+f96a498e	Waiting for the phone. The text appears in the field; confirm it there.
+a762c54f	Waiting for the phone. The text appears in the field; press Start there to confirm.
+726f517f	Waves
+85c08d2c	Connection diagnostics
+d032ea4c	Controller diagnostics
+60a924bd	Check the console network, PC, pairing and controller.
+0468716e	Easy Connect
+042b14f3	Find your PC
+952f3754	Start
+706af586	Open Sunshine, Apollo or Vibepollo on your PC and connect both devices to the same network.
+fdc0d1d8	Check the console network and controller.
+595f9cad	Enter the PIN within 60 seconds. B cancels.
+76de77b2	Pairing recovery
+bd54dcb6	New PIN
+3de121b0	Repair connection
+22c658af	Pairing help
+13a04c9d	Forget this PC
+c9a98016	The PIN expired. Open PIN on your PC and try again.
+77e19e37	This PC's saved certificate could not be verified.
+9ac8a67b	This PC's saved certificate could not be verified. Open diagnostics to repair the connection.
+14b29695	Check the PIN on your PC. If prompted, remove only this console from the PC's client list.
+88c1b722	Use this after reinstalling the host or replacing its certificate.
+d4d1e224	Check the connection and see technical details.
+1a31453a	Remove this PC from your console's saved computers.
+bf28433f	Open the host's PIN page on your PC.
+a79035f3	Open the PIN page on your PC. If the PC requires removing an old pairing, remove only the entry for this console.
+8691ed2b	Trust this PC again
+81618fde	Continue only if you recognize this PC and recently changed its streaming software or certificate.
+4ef92dfe	Check this PC
+920f763f	Check the selected computer and its streaming service.
+2b985c61	Console network
+41667378	Host availability
+4be37be9	Technical details
+d7dae4b6	Ports used by the selected PC.
+ac377296	Export support report
+70a4e8ca	Support report saved
+2f854459	Save a report to the MoonX360 moonlight folder.
+3b41f1b5	Find connection-support.txt in the MoonX360 moonlight folder.
+19d74cc9	Couldn't save the support report
+20ffd623	Last stream network metrics
+f0764475	Xbox controller
+9c45916a	Local input
+e3d85d3e	Captured
+626e06e2	Move a stick or press a button.
+923d2c80	Host permission
+1c21fba6	Host gamepad
+40a1239f	Game recognition
+e0b03ecb	While streaming, open joy.cpl on the PC and check for input. Check the PC streaming software's controller settings.
+ad3cb282	Unable to save trusted certificate
+fda8adb3	A: IP address. X: computer name.
+e751a0ee	Computer name
+3152c5df	Enter the PC name shown in Windows or your streaming software.
+4ea3e4e7	Check that your PC and console are on the same network and the streaming software is running.
+489357de	Check the computer name or use its IP address.
+36777784	This address belongs to a different PC. Check the PC in Computers.
+5026e896	Enable List Apps for this console on your PC.
+5ef09d8c	Check that the streaming software is running on your PC, then reopen Library.
+c516d2df	Finish setup
+51c1c04e	PC connected
+89d4cb91	Choose an app to test streaming.
+3201d5a3	Add an app in your PC's streaming software, then refresh Library.
+f995d061	Enable Launch Apps for this console on your PC.
+80dac28d	Check whether the app started on your PC. Reopen Library before trying again.
+09511150	The app started, but the stream did not connect in time. Check the streaming software on your PC.
+32cf34d6	The app started, but the stream could not connect. Check your PC's streaming software and firewall.
+0a933628	The stream connected, but no picture arrived. Check the PC and reconnect.
+fe77824d	Gamepad messages
+0c29be55	Queued in last stream
+69c39510	Queued messages show what MoonX360 submitted for transport.
+72998fca	PC controller setup
+c84ae20e	On Windows, check the host's troubleshooting page for the required virtual controller driver, such as ViGEmBus.
+cd2211d5	Wi-Fi. If the stream breaks up, try the Wireless Stable profile in Stream settings.
+de997c7c	Pair this console on the PC before starting an app.
+792e3fc1	1080p60 H.264 Lean (Experimental)
+3ebe83f9	Requires a wired connection and a software encoder using ultrafast on the PC. Set the Xbox output to 1080p.
+35087943	More profiles
+56213a49	Higher resolutions, experimental profiles and CRT modes.

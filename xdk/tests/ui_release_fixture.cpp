@@ -18,6 +18,8 @@ static void gfx_stream_menu_reset(D3DDevice*) {assert(owned && idle);}
 static D3DTexture *mouse_indicator;
 static bool mouse_indicator_failed;
 static void gfx_wait_fence(D3DDevice *d,DWORD f){d->BlockOnFence(f);}
+/* Presentation accounting declared next to the released textures. */
+#include "../src/ui/present_stats.h"
 /* ACTUAL_UI_RELEASE */
 int main(void)
 {

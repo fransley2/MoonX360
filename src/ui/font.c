@@ -56,6 +56,12 @@ bool font_init(void)
     return true;
 }
 
+bool font_has_glyph(int face, uint32_t cp)
+{
+    if (!ready || face < 0 || face > 1) return false;
+    return cp == ' ' || stbtt_FindGlyphIndex(&faces[face], (int)cp) != 0;
+}
+
 static float scale_for(int face, float px)
 {
     return stbtt_ScaleForPixelHeight(&faces[face], px);

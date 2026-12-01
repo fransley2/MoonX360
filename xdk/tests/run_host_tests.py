@@ -25,7 +25,7 @@ def run(args, cwd=ROOT):
     if r.stderr.strip(): print(r.stderr.strip())
     if r.returncode: raise SystemExit(r.returncode)
 
-for generator, name in [('make_fast_decode_test.py','fast-decode.cpp'),('make_switch_app_test.py','switch-app.cpp'),('make_session_callback_test.py','session-callback.cpp'),('make_session_control_test.py','session-control.cpp'),('make_launch_flow_test.py','launch-flow.cpp'),('make_app_identity_test.py','app-identity.cpp'),('make_host_protocol_test.py','host-protocol.cpp'),('make_host_recovery_test.py','host-recovery.cpp'),('make_launch_snapshot_test.py','launch-snapshot.cpp'),('make_cover_http_test.py','cover-http.cpp'),('make_storage_backend_test.py','storage-backend.cpp'),('make_launch_settings_menu_test.py','launch-settings-menu.cpp'),('make_launch_handoff_test.py','launch-handoff.cpp'),('make_launch_audio_test.py','launch-audio.cpp'),('make_performance_runtime_test.py','performance-runtime.cpp'),('make_app_restart_test.py','app-restart.cpp'),('make_profile_keyboard_test.py','profile-keyboard.cpp'),('make_user_profiles_test.py','user-profile-menu.cpp'),('make_session_metrics_test.py','session-metrics.cpp'),('make_ui_features_test.py','ui-features.cpp'),('make_loading_test.py','loading.cpp'),('make_feature_menu_test.py','feature-menu.cpp'),('make_adaptive_lifecycle_test.py','adaptive-lifecycle.cpp'),('make_dashboard_navigation_test.py', 'dashboard-navigation.cpp'),('make_launch_profile_test.py', 'launch-profile.cpp'),('make_settings_control_test.py', 'settings-control.cpp'),('make_discovery_test.py', 'discovery.cpp'),('make_texture_upload_test.py', 'texture.cpp'),
+for generator, name in [('make_fast_decode_test.py','fast-decode.cpp'),('make_switch_app_test.py','switch-app.cpp'),('make_session_callback_test.py','session-callback.cpp'),('make_session_control_test.py','session-control.cpp'),('make_launch_flow_test.py','launch-flow.cpp'),('make_app_identity_test.py','app-identity.cpp'),('make_host_protocol_test.py','host-protocol.cpp'),('make_unpaired_https_test.py','unpaired-https.cpp'),('make_host_recovery_test.py','host-recovery.cpp'),('make_easy_connect_test.py','easy-connect.cpp'),('make_http_probe_test.py','http-probe.cpp'),('make_launch_snapshot_test.py','launch-snapshot.cpp'),('make_cover_http_test.py','cover-http.cpp'),('make_storage_backend_test.py','storage-backend.cpp'),('make_launch_settings_menu_test.py','launch-settings-menu.cpp'),('make_launch_handoff_test.py','launch-handoff.cpp'),('make_launch_audio_test.py','launch-audio.cpp'),('make_performance_runtime_test.py','performance-runtime.cpp'),('make_app_restart_test.py','app-restart.cpp'),('make_profile_keyboard_test.py','profile-keyboard.cpp'),('make_user_profiles_test.py','user-profile-menu.cpp'),('make_session_metrics_test.py','session-metrics.cpp'),('make_ui_features_test.py','ui-features.cpp'),('make_loading_test.py','loading.cpp'),('make_feature_menu_test.py','feature-menu.cpp'),('make_adaptive_lifecycle_test.py','adaptive-lifecycle.cpp'),('make_dashboard_navigation_test.py', 'dashboard-navigation.cpp'),('make_launch_profile_test.py', 'launch-profile.cpp'),('make_settings_control_test.py', 'settings-control.cpp'),('make_discovery_test.py', 'discovery.cpp'),('make_texture_upload_test.py', 'texture.cpp'),
                         ('make_lifecycle_recovery_test.py', 'lifecycle-recovery.cpp'),
                         ('make_gpu_ui_test.py', 'gpu-ui.cpp'),
                         ('make_cover_cache_test.py', 'cover-cache.cpp'),
@@ -50,6 +50,8 @@ for generator, name in [('make_fast_decode_test.py','fast-decode.cpp'),('make_sw
                         ('make_ui_release_test.py', 'release.cpp'),
                         ('make_crt_picture_test.py', 'crt-picture-ui.cpp')]:
     run([sys.executable, ROOT / 'xdk/tests' / generator, OUT / name])
+run([sys.executable, ROOT / 'xdk/tests/make_mpeg2_reference_test.py', OUT / 'mpeg2-reference.cpp'])
+run([sys.executable, ROOT / 'xdk/tests/make_mpeg2_coef_test.py', OUT / 'mpeg2-coef.cpp'])
 run([sys.executable, ROOT / 'xdk/tests/make_idct_reference_test.py',
      ROOT / 'xdk/deps/XBMC-360/libraries/ffmpeg', OUT / 'idct.c'])
 spec = importlib.util.spec_from_file_location('build', ROOT / 'xdk/build.py')
@@ -59,8 +61,10 @@ fonts = build.generate_fonts()
 flags = ['/nologo', '/O2', '/W3', '/EHsc', '/D_CRT_SECURE_NO_WARNINGS', '/Dstrtok_r=strtok_s',
          '/I' + str(ROOT / 'host-tests'), '/I' + str(ROOT / 'xdk/deps/moonlight-common-c/src'), '/FI' + str(ROOT / 'src/performance.h')]
 run([cl, *flags, '/TC', '/c', fonts, '/Fofonts.obj'], OUT)
-ui = [ROOT / 'src/ui' / name for name in ('canvas.c', 'font.c', 'draw.c', 'ui.c')]
-jobs = [('app-restart',[OUT/'app-restart.cpp']),('focus-motion',[ROOT/'xdk/tests/test_focus_motion.cpp',*ui,OUT/'fonts.obj']),('profile-keyboard',[OUT/'profile-keyboard.cpp',ROOT/'src/config.c']),('user-profile-menu',[OUT/'user-profile-menu.cpp',ROOT/'src/config.c']),('user-profiles',[ROOT/'xdk/tests/test_user_profiles.cpp',ROOT/'src/config.c']),('home-history',[ROOT/'xdk/tests/test_home_history.cpp']),('session-metrics',[OUT/'session-metrics.cpp']),('ui-features',[OUT/'ui-features.cpp',*ui[:3],OUT/'fonts.obj']),('loading',[OUT/'loading.cpp']),('feature-menu',[OUT/'feature-menu.cpp']),('adaptive-lifecycle',[OUT/'adaptive-lifecycle.cpp',ROOT/'src/config.c']),('stability-features',[ROOT / 'xdk/tests/test_stability_features.cpp']),('home-art', [ROOT / 'xdk/tests/test_home_art.cpp']),('dashboard-navigation', [OUT / 'dashboard-navigation.cpp', ROOT / 'src/config.c']),('launch-profile', [OUT / 'launch-profile.cpp', ROOT / 'src/config.c']),
+ui = [ROOT / 'src/ui' / name for name in ('canvas.c', 'font.c', 'draw.c', 'ui.c', 'components.c', 'host_hub.c')]
+if (ROOT / 'src/ui/hub_background.c').exists(): ui.append(ROOT / 'src/ui/hub_background.c')
+if (ROOT / 'src/ui/library_view.c').exists(): ui.append(ROOT / 'src/ui/library_view.c')
+jobs = [('app-restart',[OUT/'app-restart.cpp']),('focus-motion',[ROOT/'xdk/tests/test_focus_motion.cpp',*ui,OUT/'fonts.obj']),('profile-keyboard',[OUT/'profile-keyboard.cpp',ROOT/'src/config.c']),('user-profile-menu',[OUT/'user-profile-menu.cpp',ROOT/'src/config.c']),('user-profiles',[ROOT/'xdk/tests/test_user_profiles.cpp',ROOT/'src/config.c']),('home-history',[ROOT/'xdk/tests/test_home_history.cpp']),('session-metrics',[OUT/'session-metrics.cpp']),('ui-features',[OUT/'ui-features.cpp',*ui[:3],*ui[4:],OUT/'fonts.obj']),('loading',[OUT/'loading.cpp']),('feature-menu',[OUT/'feature-menu.cpp']),('adaptive-lifecycle',[OUT/'adaptive-lifecycle.cpp',ROOT/'src/config.c']),('stability-features',[ROOT / 'xdk/tests/test_stability_features.cpp']),('home-art', [ROOT / 'xdk/tests/test_home_art.cpp']),('dashboard-navigation', [OUT / 'dashboard-navigation.cpp', ROOT / 'src/config.c']),('launch-profile', [OUT / 'launch-profile.cpp', ROOT / 'src/config.c']),
         ('settings-control', [OUT / 'settings-control.cpp', ROOT / 'src/config.c']),
         ('discovery', [OUT / 'discovery.cpp', ROOT / 'src/config.c', ROOT / 'src/mdns.c', ROOT / 'src/host_cache.c']),
         ('mdns', [ROOT / 'xdk/tests/test_mdns.cpp', ROOT / 'src/mdns.c', ROOT / 'src/host_cache.c']),
@@ -86,6 +90,10 @@ jobs = [('app-restart',[OUT/'app-restart.cpp']),('focus-motion',[ROOT/'xdk/tests
         ('deadline', [ROOT / 'xdk/tests/test_decode_deadline.cpp']),
         ('pthread-atomic', [OUT / 'pthread_atomic.cpp']),
         ('loopfilter', [OUT / 'loopfilter.c']), ('idct', [OUT / 'idct.c']),
+        ('mpeg2-reference', [OUT / 'mpeg2-reference.cpp']),
+        ('mpeg2-coef', [OUT / 'mpeg2-coef.cpp']),
+        ('lf-strength', [ROOT / 'xdk/tests/test_lf_strength.c']),
+        ('phone-input', [ROOT / 'xdk/tests/test_phone_input.cpp']),
         ('benchmark', [OUT / 'benchmark.cpp']),
         ('texture', [OUT / 'texture.cpp']), ('teardown', [OUT / 'teardown.cpp']),
         ('release', [OUT / 'release.cpp']), ('log', [OUT / 'log.cpp']),
@@ -99,8 +107,13 @@ jobs = [('app-restart',[OUT/'app-restart.cpp']),('focus-motion',[ROOT/'xdk/tests
         ('timing', [ROOT / 'xdk/tests/test_timing.cpp']),
         ('overlay', [OUT / 'overlay.cpp', *ui, OUT / 'fonts.obj']),
         ('home', [ROOT / 'xdk/tests/test_home_ui.cpp', *ui, OUT / 'fonts.obj'])]
+jobs.append(('library-view',[ROOT/'xdk/tests/test_library_view.cpp',*ui,ROOT/'src/config.c',OUT/'fonts.obj']))
+jobs.append(('theme-shell',[ROOT/'xdk/tests/test_theme_shell.cpp',*ui,OUT/'fonts.obj']))
+jobs.append(('host-hub',[ROOT/'xdk/tests/test_host_hub.cpp',*ui,ROOT/'src/config.c',OUT/'fonts.obj']))
+jobs.append(('ui-core',[ROOT/'xdk/tests/test_ui_core.cpp',*ui,OUT/'fonts.obj']))
 jobs.append(('desktop-routing',[OUT/'desktop-routing.cpp']))
 jobs.append(('desktop-input',[ROOT/'xdk/tests/test_desktop_input.cpp']))
+jobs.append(('smart-keyboard',[ROOT/'xdk/tests/test_smart_keyboard.cpp',*ui,OUT/'fonts.obj']))
 jobs.append(('fast-decode',[OUT/'fast-decode.cpp']))
 jobs.append(('wireless-crt',[ROOT/'xdk/tests/test_wireless_crt.cpp',ROOT/'src/config.c']))
 jobs.append(('video-smoothing',[ROOT/'xdk/tests/test_video_smoothing.cpp',ROOT/'src/config.c']))
@@ -111,6 +124,9 @@ jobs.append(('switch-app',[OUT/'switch-app.cpp']))
 jobs.append(('app-identity',[OUT/'app-identity.cpp']))
 jobs.append(('host-ui',[ROOT/'xdk/tests/test_host_ui.cpp',*ui,OUT/'fonts.obj']))
 jobs.append(('host-protocol',[OUT/'host-protocol.cpp']))
+jobs.append(('unpaired-https',[OUT/'unpaired-https.cpp']))
+jobs.append(('easy-connect',[OUT/'easy-connect.cpp']))
+jobs.append(('https-peer',[OUT/'http-probe.cpp']))
 jobs.append(('host-recovery',[OUT/'host-recovery.cpp',ROOT/'src/host_cache.c']))
 jobs.append(('host-compat',[ROOT/'xdk/tests/test_host_compat.cpp',ROOT/'src/host_cache.c']))
 jobs.append(('session-callback',[OUT/'session-callback.cpp']))
@@ -136,6 +152,7 @@ for name, sources in jobs:
     if selected and name not in selected:continue
     print('TEST:', name, flush=True)
     test_flags=[f for f in flags if not (name=='performance-runtime' and f.startswith('/FI'))]
+    if name=='https-peer':test_flags=test_flags+['/Dstrncasecmp=_strnicmp']
     if name=='cover-cache':test_flags=test_flags+['/std:c++17']
     started=time.monotonic()
     try:
@@ -148,6 +165,15 @@ for name, sources in jobs:
     results.append(dict(name=name,environment='Windows desktop MSVC; simulated Xbox APIs',result=result,error=error,
                         seconds=round(time.monotonic()-started,3),components=[str(p.relative_to(ROOT)) for p in sources]))
     print('RESULT:',name,result,flush=True)
+if not selected or 'i18n-catalog' in selected:
+    # Catalog validation: ids, placeholders, Inter glyphs, generated header up to date.
+    print('TEST: i18n-catalog', flush=True)
+    r = subprocess.run([sys.executable, '-I', str(ROOT / 'tools/i18n_catalog.py'), '--check'], capture_output=True, text=True, encoding='utf-8', errors='replace')
+    print(r.stdout.strip()[-400:])
+    ok = r.returncode == 0
+    results.append(dict(name='i18n-catalog', environment='Python; catalog files', result='PASS — HOST VALIDATED' if ok else 'FAIL — REQUIRES FIX',
+                        error=None if ok else 'catalog validation failed', seconds=0, components=['tools/i18n_catalog.py', 'src/ui/i18n']))
+    print('RESULT: i18n-catalog', results[-1]['result'], flush=True)
 (OUT/'results.json').write_text(json.dumps(results,indent=2),encoding='utf-8')
 if any(r['error'] for r in results):raise SystemExit(1)
 if not selected:run([sys.executable, ROOT / 'xdk/tests/test_build_cache.py'])

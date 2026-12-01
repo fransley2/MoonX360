@@ -110,3 +110,39 @@ Clean-room compliance boundary:
   clean-room RGB565 converter, 16x16 dirty-tile scanner, hash-table LZ77 codec,
   and CRC32 UDP framing solely as an offline research benchmark (not linked into
   MoonX360).
+
+## Experimental MPEG-2 backend
+
+`xdk/ffmpeg_xbox/mpeg2_idct_vmx.h` adapts Moonlight360's IDCT and
+mismatch-aware DC kernels in `patches/ffmpeg-xenon-vmx128.patch`
+(LGPL-2.1-or-later) to the Xbox 360 XDK. MPEG-2 negotiation and passthrough
+changes to Moonlight common C follow its `moonlight-common-c-legacy-codecs.patch`
+(GPLv3). [Moonlight360 reference source](https://github.com/everythings-gonna-be-alright/moonlight360/tree/184a29f5eb877a1593124c8bd1e588f6323870a3)
+
+## H.264 decoder optimizations from Moonlight360 v0.5.0
+
+`xdk/ffmpeg_xbox/h264_mb_deblock.h` adapts the per-macroblock deblocking kernels of
+Moonlight360 v0.5.0 (`libavcodec/ppc/h264_xenon_deblock.h` and `h264_xenon_vmx.h` in
+`patches/ffmpeg-xenon-vmx128.patch`, commit `867d9d0a13625e6dbd7fd1161c4272af54b3eefb`,
+LGPL-2.1-or-later as part of FFmpeg) from GCC AltiVec to XDK intrinsics.
+`xdk/patches/ml360-largest-first-all.patch` and `xdk/patches/ml360-cabac-inline.patch`
+follow the same patch's largest-slice-first scheduling and CABAC register changes.
+`xdk/ffmpeg_xbox/h264_lf_tables.h` copies FFmpeg's deblocking tables (LGPL-2.1-or-later).
+Details: `docs/MOONLIGHT360_V050_BACKPORT.md`.
+[Moonlight360 v0.5.0](https://github.com/everythings-gonna-be-alright/moonlight360/tree/2d3ee96dfd4f2c312a27949adc1f2c16d3130dc0)
+
+## MPEG-2 decoder optimizations from Moonlight360 v0.6.1
+
+`xdk/patches/ml361-mpeg2-reader.patch` adapts the inter coefficient table reader and the local bit reader of
+Moonlight360 commit `af533bc155ed67dbaa5f74567f0d7141a26e8db4` (`libavcodec/mpeg12dec.c` in
+`patches/ffmpeg-xenon-vmx128.patch`, LGPL-2.1-or-later as part of FFmpeg) to FFmpeg 1.2.12's `mpeg12.c`.
+The small-input IDCT passes in `xdk/ffmpeg_xbox/mpeg2_idct_vmx.h` and the vector block clearing in
+`xdk/ffmpeg_xbox/mpeg2_vmx.cpp` follow the same commit's `ppc/mpeg_xenon_vmx.h` and `ppc/blockdsp.c`.
+Details: `docs/PERF_ML360_V061_20261130.md`.
+[Moonlight360 v0.6.1](https://github.com/everythings-gonna-be-alright/moonlight360/tree/160d93fc0f16f5f2c119761be597c13cf6ae70a0)
+
+## QR Code generator library (Project Nayuki)
+
+`third_party/qrcodegen/qrcodegen.c` and `qrcodegen.h`, v1.8.0, unchanged, MIT License
+(`third_party/qrcodegen/LICENSE.txt`). Used to draw the "Type on your phone" QR code.
+[Source](https://github.com/nayuki/QR-Code-generator/tree/v1.8.0/c)

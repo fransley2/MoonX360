@@ -27,6 +27,11 @@ static bool press(quick_menu *q,pad *pads,int buttons,int exit,bool *quit,bool *
 int main(){
     assert(wake_identity_valid("{ABC-123}") && !wake_identity_valid("pc\nhost_uuid=other") && !wake_identity_valid("pc\tother"));
     assert(feature_search("Grand Theft Auto","THEFT") && feature_search("Desktop","") && !feature_search("Desktop","Xbox"));
+    /* Cyrillic, Polish and Latin-1 names fold case like ASCII. */
+    assert(feature_search("\xd0\x92\xd0\xb5\xd0\xb4\xd1\x8c\xd0\xbc\xd0\xb0\xd0\xba","\xd0\xb2\xd0\x95\xd0\x94"));   /* Vedmak / vED */
+    assert(feature_search("\xd0\x81\xd0\xb6\xd0\xb8\xd0\xba","\xd1\x91\xd0\xb6"));                                    /* YOzhik / yozh */
+    assert(feature_search("\xc5\x81\xc3\xb3" "d\xc5\xba","\xc5\x82\xc3\x93"));                                       /* Lodz / lO */
+    assert(feature_search("\xc3\x89toile","\xc3\xa9toi") && !feature_search("\xd0\x92\xd0\xb5\xd0\xb4\xd1\x8c\xd0\xbc\xd0\xb0\xd0\xba","\xd0\xb1"));
     game_bindings b={};assert(binding_set(&b,"uuid:server",42,"factory:2"));assert(binding_set(&b,"uuid:server",43,"user:TV"));
     assert(!binding_set(&b,"uuid:server",44,"factory:14") && !binding_set(&b,"uuid:server",44,"unknown"));
     {

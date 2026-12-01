@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <string.h>
 #include "video_watchdog.h"
+#include "startup_trace.h"
 #define PERF_SAMPLES 128
 /* Each metric has one producer. Read/reset only after its worker is joined. */
 struct perf_window {uint32_t samples[PERF_SAMPLES],count,filled,next,maximum,current,ema;uint64_t total;};

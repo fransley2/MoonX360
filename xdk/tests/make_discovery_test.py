@@ -30,10 +30,13 @@ static const char *host_key(void);
 static gs_server server;
 static bool server_ok,have_identity=true,worker_context,fail_thread,probe_valid=true;
 static char server_error[200];
+static void identity_collect(){}
 static unsigned now=100,sends,polls,http_calls,writes,draws,joins;
 struct plat_thread {void *(*fn)(void*);void *arg;};
 static plat_thread worker;
 static unsigned plat_now_ms(){return now;}
+static const char *plat_console_ip(){return "192.168.0.2";}
+static void ui_set_shell_status(int,const char*,unsigned){}
 static int plat_atomic_load(volatile int *p){return *p;}
 static void plat_atomic_store(volatile int *p,int v){*p=v;}
 static plat_thread *plat_thread_start(void *(*fn)(void*),void *arg){if(fail_thread)return NULL;worker.fn=fn;worker.arg=arg;return &worker;}
@@ -60,6 +63,10 @@ const char *ui_translate(const char *s){return s;}
 /* CODE */
 int main(){
     config_defaults(&cfg);cfg.mdns_discovery=false;
+    have_identity=false;
+    assert(!discovery_tick() && !probe_thread && !http_calls);
+    have_identity=true;
+    strcpy(cfg.host,"10.0.0.2");strcpy(cfg.host_uuid,"real-server-uuid");
     char cached[]="real-server-uuid\tCached PC\t10.0.0.2\t48000\n";
     host_cache_decode(&hosts,cached);assert(hosts.count==1 && !hosts.hosts[0].online);
     assert(!discovery_tick());assert(probe_thread && !http_calls && !polls && !sends); // no inline HTTP
@@ -67,7 +74,7 @@ int main(){
     assert(!strcmp(cfg.host,"10.0.0.2") && server.http_port==48000);
     assert(server.info.address==server.address && server.info.serverInfoAppVersion==server.app_version);
     assert(!strcmp(server.uuid,"real-server-uuid") && server.info_timeout_ms==0);
-    assert(writes==2 && http_calls==1 && !probe_thread);
+    assert(writes==1 && http_calls==1 && !probe_thread);
     now+=50000;assert(!discovery_tick() && !probe_thread); // cached host retries bounded at 60 seconds
     now+=10001;assert(!discovery_tick() && probe_thread);probe_valid=false;complete();
     assert(discovery_tick() && !server_ok && !hosts.hosts[0].online);

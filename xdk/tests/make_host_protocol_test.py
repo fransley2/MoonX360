@@ -40,7 +40,11 @@ int main(){
  gs_server host={};wire="<root status_code=\"200\"><uniqueid>host-a</uniqueid><hostname>Gaming PC</hostname><appversion>7.1.431.-1</appversion><state>SUNSHINE_SERVER_FREE</state><currentgame>0</currentgame><PairStatus>1</PairStatus><Permission>50331648</Permission><Future>ignore</Future></root>";
  assert(load_serverinfo(&host,true) && host.paired && !strcmp(host.uuid,"host-a") && host.metadata.caps.app_list && !host.metadata.caps.app_launch);
  wire="<root status_code=\"200\"><App><AppTitle>One</AppTitle><ID>12</ID><UUID>stable-app-a</UUID></App><App><AppTitle>Two</AppTitle><ID>13</ID></App><App><AppTitle>Denied pseudo-entry</AppTitle><ID>0</ID></App></root>";
- gs_app apps[8];memset(apps,0x7f,sizeof(apps));assert(gs_applist(&host,apps,8)==2);
+ gs_app apps[8];
+ const char *valid_apps=wire;
+ wire="<root status_code=\"200\"></root>";assert(gs_applist(&host,apps,8)==0);
+ wire="<root status_code=\"200\"><App><ID>x</ID></App></root>";assert(gs_applist(&host,apps,8)==-1 && last_error_kind==GS_ERROR_PROTOCOL);
+ wire=valid_apps;memset(apps,0x7f,sizeof(apps));assert(gs_applist(&host,apps,8)==2);
  assert(apps[0].id==12 && !strcmp(apps[0].uuid,"stable-app-a") && !apps[1].uuid[0] && host.metadata.caps.stable_app_uuid);
  char long_uuid[90];memset(long_uuid,'a',sizeof(long_uuid)-1);long_uuid[sizeof(long_uuid)-1]=0;
  char body[512];snprintf(body,sizeof(body),"<root status_code=\"200\"><App><AppTitle>Long</AppTitle><ID>5</ID><UUID>%s</UUID></App></root>",long_uuid);wire=body;
@@ -56,6 +60,8 @@ int main(){
  wire="<root status_code=\"200\"><uniqueid>host-a</uniqueid><HttpsPort>48123</HttpsPort><hostname>PC</hostname><appversion>7.1.0</appversion><state>SUNSHINE_SERVER_FREE</state><currentgame>0</currentgame><PairStatus>1</PairStatus></root>";
  memset(&host,0,sizeof(host));custom_tls=true;tick=0;int initial=requests;
  assert(gs_server_info_port(&host,"10.0.0.87",47989,100) && host.paired && host.https_port==48123 && tls_calls==2 && requests-initial==3 && tick<100);
+ wire="<root status_code=\"200\"><uniqueid>host-a</uniqueid><appversion>7.1.0</appversion><state>SUNSHINE_SERVER_FREE</state><currentgame>0</currentgame><PairStatus>0</PairStatus></root>";
+ assert(gs_server_info_port(&host,"10.0.0.87",47989,100) && !host.paired);
  assert(host.info.address==host.address && host.info.serverInfoAppVersion==host.app_version);
  for(const char *bad:{"0", "", "-1", "abc", "12x", "2147483648", "4294967296"}) {
   snprintf(body,sizeof(body),"<root status_code=\"200\"><uniqueid>host-a</uniqueid><appversion>7.1</appversion><state>SUNSHINE_SERVER_BUSY</state><currentgame>%s</currentgame></root>",bad);wire=body;

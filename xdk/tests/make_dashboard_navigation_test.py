@@ -13,6 +13,7 @@ fixture=r"""
 #include <assert.h>
 #include <stdio.h>
 static void cl_log(const char*,...){}
+static void plat_log(const char*){}
 #include <stdlib.h>
 #include <string.h>
 #include <deque>
@@ -25,10 +26,13 @@ static uint32_t plat_now_ms();
 #include "../src/settings_layout.h"
 #include "../src/ui/ui.h"
 #include "../src/ui/draw.h"
+#include "../src/ui/actions.h"
+static void log_present_stats(const char*){}
 void ui_draw_memory(ui_memory_info *out){memset(out,0,sizeof(*out));}
 #include "../src/session_history.h"
 #include "../src/library_state.h"
 #include "../src/host_cache.h"
+#include "../src/mdns.h"
 #include "../src/home_art.h"
 #define MAX_APPS 64
 struct Done {};
@@ -38,6 +42,7 @@ static int appearance_calls,config_writes;
 static const char *host_key(){return cfg.host;}
 static const char *home_key(){return cfg.host;}
 static void art_drain(){}
+static bool wallpaper_load_poll(){return false;}
 static void art_home_update(int,int,const int*,int){}
 static void art_pause(bool){}
 static void art_loader_start(){}
@@ -60,7 +65,14 @@ static host_cache hosts;
 static int selected_host_index(){for(int i=0;i<hosts.count;i++)if(!strcmp(hosts.hosts[i].ip,cfg.host))return i;return -1;}
 static home_art_cache home_art;
 static struct {bool used;} attempts[32];
-static bool task_was_cancelled;
+static bool task_was_cancelled,easy_connect_offered;
+static char server_error[64];
+static mdns_state dns;
+int mdns_candidates(const mdns_state*,mdns_candidate*,int){return 0;}
+static bool require_identity(){return true;}
+static void easy_connect(){}
+static void connection_note(const char*,const char*){}
+static void connection_diagnosis_menu(){}
 static bool recover_host_ui(){return true;}
 static const char *host_display_name(){return "PC";}
 static gs_error_code gs_error_kind(){return GS_ERROR_PROTOCOL;}
@@ -87,7 +99,8 @@ static int input_menu_pressed(){
     }
     int key=keys.front();keys.pop_front();return key;
 }
-static void plat_sleep_ms(unsigned){}
+static uint32_t now_ms;
+static void plat_sleep_ms(unsigned ms){now_ms+=ms;}
 static const char *plat_console_ip(){return "192.168.1.2";}
 static void plat_shutdown_stage(const char*){}
 static bool discovery_tick(){
@@ -97,12 +110,15 @@ static bool discovery_tick(){
 }
 static void discovery_pause(){pauses++;}
 static void refresh_server(){server_ok=refresh_failure!=1;}
+static unsigned short host_port(const char*){return 47989;}
+static void refresh_server_at(unsigned short,bool){refresh_server();}
 static void *refresh_task(void*){return NULL;}
 static void do_pair(){server.paired=true;}
 static void clear_apps(){app_count=0;app_cache.valid=false;}
 static void settings_menu(){settings_calls++;}
 static void app_menu(){library_calls++;}
 static void message(int,const char*,const char*){gallery_visible=false;if(refresh_failure)expect_refresh_restore();}
+static void connection_alert(const char *title,const char *reason,const char*){message(0,title,reason);}
 static void host_options_menu(){context_calls++;}
 static void hosts_menu(int page){assert(page==UI_HOME);host_panels++;}
 static void history_menu(){history_calls++;}
@@ -128,7 +144,7 @@ static bool app_details_for(int id,const char *name,int index){
 static void library_context(int*){context_calls++;}
 void ui_library_art_window(int count,int,int *first,int *end){*first=0;*end=count;}
 static int library_map(int,int *map){for(int i=0;i<app_count;i++)map[i]=i;return app_count;}
-static void draw_apps(int selected,int,const int *map,int count){draws++;gallery_visible=true;last_gallery_id=count?apps[map[selected]].id:0;}
+static void draw_apps(int selected,int,const int *map,const bool*,int count){draws++;gallery_visible=true;last_gallery_id=count?apps[map[selected]].id:0;}
 static void stop_art_loader(plat_thread **p){*p=NULL;}
 static void plat_atomic_store(int *p,int v){*p=v;}
 static void *art_loader(void*){return NULL;}
@@ -154,10 +170,17 @@ void ui_home_cancel_prepare(){}
 bool ui_home_tick(uint32_t){return false;}
 bool ui_home_prepare_cover(const char*,const ui_app*,uint32_t){return false;}
 bool ui_library_tick(uint32_t){return false;}
-static uint32_t plat_now_ms(){return 0;}
+int ui_get_library_layout(){return 0;}
+/* Classic rail navigation (the production default layout). */
+int ui_library_navigate(int sel,int count,int dx,int dy){int n=sel+dx+dy*5;if(n<0)n=0;if(n>=count)n=count?count-1:0;return n;}
+static uint32_t plat_now_ms(){return now_ms;}
+static int backdrop_passes;
+bool ui_effects_enabled(){return true;}
+bool hub_background_pending(){return backdrop_passes>0;}
 void ui_draw_hosts(const ui_setting *rows,int n,int sel,int page,bool){
     assert(n==hosts.count+2 && sel>=0 && sel<n);assert(page==UI_HOME || page==UI_SETTINGS);
     assert(!strcmp(rows[hosts.count].label,"+ Add host manually"));host_rows_seen=n;
+    if(backdrop_passes)backdrop_passes--;
 }
 int ui_apps_columns(){return 6;}
 void ui_art_size(int *w,int *h){*w=150;*h=200;}
@@ -181,12 +204,12 @@ static void reset(){
     app_cache.valid=false;
     wake_accept=true;wake_calls=0;
     library_size=1;last_play_id=first_play_id=last_resume_id=last_featured_id=0;add_recent_on_play=false;stream_return_home=false;
-    config_defaults(&cfg);config_select_factory(&cfg,CONFIG_PROFILE_SMOOTH);strcpy(cfg.host,"PC");server.paired=true;server.current_game=0;
+    config_defaults(&cfg);cfg.home_layout=CONFIG_HOME_DASHBOARD;config_select_factory(&cfg,CONFIG_PROFILE_SMOOTH);strcpy(cfg.host,"PC");server.paired=true;server.current_game=0;
     server_ok=true;navigation_pending=-1;app_count=0;art_version=0;session_history.count=0;
     plays=details=pauses=library_calls=context_calls=loads=draws=settings_calls=history_calls=0;details_play=false;host_panels=0;hosts.count=0;manual_accept=inject_host=false;manual_calls=0;appearance_calls=config_writes=0;
     next_discovery=99;next_socket_retry=99;discovery_round=3;
 }
-static void home(std::initializer_list<int> input){keys=input;try{main_menu();assert(false);}catch(Done&){}}
+static void home(std::initializer_list<int> input){keys=input;try{dashboard_menu();assert(false);}catch(Done&){}}
 int main(){
     navigation_pending=-1;assert(tab_key(RB_FLAG,UI_LIBRARY) && navigation_pending==UI_PAGE_COUNT);
     navigation_pending=-1;assert(tab_key(RB_FLAG,UI_PAGE_COUNT) && navigation_pending==UI_SETTINGS);
@@ -209,6 +232,12 @@ int main(){
     }
     puts("PASS: actual Library refresh restores warm gallery before idle input after offline/unpaired/HTTP error/cancel; selection retained, no artwork-version or animation trigger.");
     reset();keys={PLAY_FLAG,B_FLAG};actual_app_menu();assert(context_calls==1 && plays==0);
+    // Empty library: the legend offers no Play/Details, and the handler agrees
+    // (same ui_library_actions mask): A, X and the D-pad do nothing; Start, Y, B work.
+    reset();library_size=0;keys={A_FLAG,X_FLAG,RIGHT_FLAG,DOWN_FLAG,B_FLAG};actual_app_menu();
+    assert(plays==0 && details==0 && last_gallery_id==0);
+    reset();library_size=0;keys={PLAY_FLAG,Y_FLAG,B_FLAG};actual_app_menu();assert(context_calls==1 && loads==2 && plays==0);
+    puts("PASS: empty Library accepts exactly the advertised actions (Back, Menu, Refresh).");
     reset();home({RIGHT_FLAG,A_FLAG});assert(library_calls==1 && details==0);
     reset();home({RIGHT_FLAG,RIGHT_FLAG,A_FLAG});assert(host_panels==1);
     reset();home({RIGHT_FLAG,RIGHT_FLAG,RIGHT_FLAG,A_FLAG});assert(settings_calls==1 && !library_calls);
@@ -236,8 +265,9 @@ int main(){
     reset();session_history.count=1;strcpy(session_history.records[0].host,"PC");
     strcpy(session_history.records[0].app,"Game");session_history.records[0].app_id=42;
     home({DOWN_FLAG,DOWN_FLAG,A_FLAG});assert(library_calls==1 && !plays);
-    reset();keys={Y_FLAG,0,B_FLAG};actual_hosts_menu(UI_HOME);assert(!pauses && host_rows_seen==2);
-    reset();inject_host=true;keys={0,B_FLAG};actual_hosts_menu(UI_HOME);assert(host_rows_seen==3 && !pauses);
+    reset();keys={Y_FLAG,0,B_FLAG};actual_hosts_menu(UI_HOME);assert(pauses==1 && host_rows_seen==2);
+    reset();backdrop_passes=3;keys={0,0,0,0,B_FLAG};actual_hosts_menu(UI_HOME);assert(backdrop_passes==0);
+    reset();inject_host=true;keys={0,B_FLAG};actual_hosts_menu(UI_HOME);assert(host_rows_seen==3 && pauses==1);
     reset();inject_host=true;keys={A_FLAG};actual_hosts_menu(UI_HOME);assert(!strcmp(cfg.host,"192.168.1.9") && pauses==1);
     reset();manual_accept=true;keys={A_FLAG};actual_hosts_menu(UI_SETTINGS);assert(manual_calls==1 && !strcmp(cfg.host,"192.168.1.10"));
     reset();inject_host=true;keys={X_FLAG,B_FLAG};actual_hosts_menu(UI_HOME);assert(details==1 && plays==0);
@@ -265,6 +295,8 @@ code='\n'.join([
     function(app,'static void app_menu(void)').replace('static void app_menu(void)','static void actual_app_menu(void)'),
     function(app,'static void home_sync_apps(void)'),
     function(app,'static void home_search(void)'),
-    function(app,'static void main_menu(void)'),
+    function(app,'static void dashboard_menu(void)'),
+    function(app,'static int easy_connect_auto_row('),
+    function(app,'static bool choose_pc('),
     function(app,'static void hosts_menu(int page)\n{').replace('static void hosts_menu(int page)','static void actual_hosts_menu(int page)')])
 Path(sys.argv[1]).write_text(fixture.replace('/* PRODUCTION */',code))

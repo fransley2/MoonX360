@@ -34,6 +34,9 @@
 #include "internal.h"
 #include "mathops.h"
 #include "mpegvideo.h"
+#ifdef _XBOX
+#include "mpeg2_vmx.h"
+#endif
 #include "mjpegenc.h"
 #include "msmpeg4.h"
 #include "xvmc_internal.h"
@@ -192,6 +195,10 @@ const uint8_t *avpriv_mpv_find_start_code(const uint8_t *av_restrict p,
 av_cold int ff_dct_common_init(MpegEncContext *s)
 {
     ff_dsputil_init(&s->dsp, s->avctx);
+#ifdef _XBOX
+    if (s->codec_id==AV_CODEC_ID_MPEG2VIDEO && !s->encoding && !s->avctx->lowres)
+        ff_xbox_mpeg2_dsp_init(&s->dsp);
+#endif
     ff_h264chroma_init(&s->h264chroma, 8); //for lowres
     ff_videodsp_init(&s->vdsp, s->avctx->bits_per_raw_sample);
 
@@ -915,6 +922,10 @@ av_cold int ff_MPV_common_init(MpegEncContext *s)
 
     if (s->encoding && s->avctx->slices)
         nb_slices = s->avctx->slices;
+#ifdef _XBOX
+    if (!s->encoding && s->codec_id==AV_CODEC_ID_MPEG2VIDEO && nb_slices>1)
+        nb_slices=FFMAX(nb_slices,s->avctx->slices);
+#endif
 
     if (s->codec_id == AV_CODEC_ID_MPEG2VIDEO && !s->progressive_sequence)
         s->mb_height = (s->height + 31) / 32 * 2;
@@ -2517,11 +2528,26 @@ static inline void put_dct(MpegEncContext *s,
     s->dsp.idct_put (dest, line_size, block);
 }
 
+static inline void put_mpeg_block(MpegEncContext *s,int16_t *block,int i,uint8_t *dst,int stride)
+{
+#ifdef _XBOX
+    if (s->codec_id==AV_CODEC_ID_MPEG2VIDEO && !s->avctx->lowres &&
+        !s->block_last_index[i] && ff_xbox_mpeg2_dc(dst,stride,block,0))
+        return;
+#endif
+    s->dsp.idct_put(dst,stride,block);
+}
+
 /* add block[] to dest[] */
 static inline void add_dct(MpegEncContext *s,
                            int16_t *block, int i, uint8_t *dest, int line_size)
 {
     if (s->block_last_index[i] >= 0) {
+#ifdef _XBOX
+        if (s->codec_id==AV_CODEC_ID_MPEG2VIDEO && !s->avctx->lowres &&
+            !s->block_last_index[i] && ff_xbox_mpeg2_dc(dest,line_size,block,1))
+            return;
+#endif
         s->dsp.idct_add (dest, line_size, block);
     }
 }
@@ -2786,29 +2812,29 @@ void MPV_decode_mb_internal(MpegEncContext *s, int16_t block[12][64],
                     }
                 }
             }else{
-                s->dsp.idct_put(dest_y                          , dct_linesize, block[0]);
-                s->dsp.idct_put(dest_y              + block_size, dct_linesize, block[1]);
-                s->dsp.idct_put(dest_y + dct_offset             , dct_linesize, block[2]);
-                s->dsp.idct_put(dest_y + dct_offset + block_size, dct_linesize, block[3]);
+                put_mpeg_block(s,block[0],0,dest_y                          ,dct_linesize);
+                put_mpeg_block(s,block[1],1,dest_y              + block_size,dct_linesize);
+                put_mpeg_block(s,block[2],2,dest_y + dct_offset             ,dct_linesize);
+                put_mpeg_block(s,block[3],3,dest_y + dct_offset + block_size,dct_linesize);
 
                 if(!CONFIG_GRAY || !(s->flags&CODEC_FLAG_GRAY)){
                     if(s->chroma_y_shift){
-                        s->dsp.idct_put(dest_cb, uvlinesize, block[4]);
-                        s->dsp.idct_put(dest_cr, uvlinesize, block[5]);
+                        put_mpeg_block(s,block[4],4,dest_cb,uvlinesize);
+                        put_mpeg_block(s,block[5],5,dest_cr,uvlinesize);
                     }else{
 
                         dct_linesize = uvlinesize << s->interlaced_dct;
                         dct_offset   = s->interlaced_dct? uvlinesize : uvlinesize*block_size;
 
-                        s->dsp.idct_put(dest_cb,              dct_linesize, block[4]);
-                        s->dsp.idct_put(dest_cr,              dct_linesize, block[5]);
-                        s->dsp.idct_put(dest_cb + dct_offset, dct_linesize, block[6]);
-                        s->dsp.idct_put(dest_cr + dct_offset, dct_linesize, block[7]);
+                        put_mpeg_block(s,block[4],4,dest_cb,dct_linesize);
+                        put_mpeg_block(s,block[5],5,dest_cr,dct_linesize);
+                        put_mpeg_block(s,block[6],6,dest_cb + dct_offset,dct_linesize);
+                        put_mpeg_block(s,block[7],7,dest_cr + dct_offset,dct_linesize);
                         if(!s->chroma_x_shift){//Chroma444
-                            s->dsp.idct_put(dest_cb + block_size,              dct_linesize, block[8]);
-                            s->dsp.idct_put(dest_cr + block_size,              dct_linesize, block[9]);
-                            s->dsp.idct_put(dest_cb + block_size + dct_offset, dct_linesize, block[10]);
-                            s->dsp.idct_put(dest_cr + block_size + dct_offset, dct_linesize, block[11]);
+                            put_mpeg_block(s,block[8],8,dest_cb + block_size,dct_linesize);
+                            put_mpeg_block(s,block[9],9,dest_cr + block_size,dct_linesize);
+                            put_mpeg_block(s,block[10],10,dest_cb + block_size + dct_offset,dct_linesize);
+                            put_mpeg_block(s,block[11],11,dest_cr + block_size + dct_offset,dct_linesize);
                         }
                     }
                 }//gray

@@ -31,6 +31,7 @@
 #include "../../src/platform.h"
 #include "../../src/video.h"
 #include "video_decoder_backend.h"
+#include "video_shared.h"
 #include "../../src/launch_cover.h"
 #include "../../src/video_session.h"
 #include "../../src/video_gpu_policy.h"
@@ -64,7 +65,9 @@ extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavutil/log.h>
 #include "../ffmpeg_xbox/h264_parallel_diagnostic.h"
-extern AVCodec ff_h264_decoder;
+#include "../ffmpeg_xbox/mpeg2_vmx.h"
+extern AVCodec ff_h264_decoder, ff_mpeg2video_decoder;
+extern AVCodecParser ff_mpegvideo_parser;
 #if XDK_SLICE_DISPATCH_BATCHED
 int ff_xbox_slice_dispatch_version(void);
 #endif
@@ -99,6 +102,10 @@ static uint32_t post_deblock_present_calls = 0;
 static struct video_h264_diagnostic h264_diagnostic = {1,0,1,0};
 static bool yuv_captured;
 static bool yuv_upload_compared;
+static bool shared_frame_logged;
+/* Shared video frames (experimental): pictures shown in place, and why the others were copied (the last slot:
+ * the one-time YUV upload comparison). Decoder thread only; logged at cleanup. */
+static uint32_t shared_direct_frames,shared_fallback_frames[SHARED_FALLBACK_REASONS+1];
 static int h264_workers(void) { return XDK_H264_SINGLE_SLICE_REQUEST || h264_diagnostic.workers == 1 ? 1 : options.decode_workers == 3 ? 3 : 4; }
 /* MCC passes StreamConfig.fps to setup, not an observed/negotiated rate. */
 static int setup_fps_argument;
@@ -131,7 +138,7 @@ static CRITICAL_SECTION fp_lock;
 static CRITICAL_SECTION telemetry_lock;
 static struct stream_observations observations;
 static struct stream_counters overlay_previous;
-static DWORD overlay_last_ms, overlay_last_video_ms, network_updated_ms;
+static DWORD overlay_last_ms, overlay_last_draw_ms, overlay_last_video_ms, network_updated_ms;
 static bool overlay_has_text, overlay_failed, overlay_update_pending;
 static int overlay_last_mode, overlay_last_dev_page, overlay_last_alert;
 static uint32_t overlay_last_loss, overlay_last_overflows;
@@ -148,6 +155,10 @@ static uint32_t last_data_packets,last_fec_packets;
 static volatile bool telemetry_ready;
 
 static AVCodecContext *codec_ctx;
+static AVCodecParserContext *mpeg2_parser;
+static AVCodecContext *mpeg2_header_context;
+static uint32_t mpeg2_last_frame;
+static bool session_mpeg2;
 static AVFrame *dec_frame;
 static uint8_t *pkt_buf;
 static int pkt_cap;
@@ -507,6 +518,8 @@ void video_xdk_init(void)
     ptw32_processInitialize();
     selftest_log("video init: codec registration begin\n");
     avcodec_register(&ff_h264_decoder);
+    avcodec_register(&ff_mpeg2video_decoder);
+    av_register_codec_parser(&ff_mpegvideo_parser);
     av_log_set_level(AV_LOG_QUIET);
     InitializeCriticalSection(&mailbox_lock);
     InitializeCriticalSection(&telemetry_lock);
@@ -534,7 +547,7 @@ void video_xdk_init(void)
     selftest_report = NULL;
 }
 
-static AVCodecContext *open_h264(int width, int height, int threads, bool fast_decode)
+static AVCodecContext *open_h264(int width, int height, int threads, bool fast_decode, bool shared=false, int slices=0)
 {
 #if XDK_SLICE_DISPATCH_BATCHED
     if (ff_xbox_slice_dispatch_version()!=2) return NULL;
@@ -555,11 +568,15 @@ static AVCodecContext *open_h264(int width, int height, int threads, bool fast_d
      * which the worker threads decode in parallel. No added latency. */
     c->thread_type = FF_THREAD_SLICE;
     c->thread_count = threads;
+#if XDK_H264_LEAN_REPLAY
+    c->slices = slices;
+#endif
     c->width = width;
     c->height = height;
     c->pix_fmt = AV_PIX_FMT_YUV420P;
     c->skip_loop_filter = (enum AVDiscard)h264_reference_filter(XDK_H264_REFERENCE_MODE,fast_decode,false,
                                                 AVDISCARD_DEFAULT,AVDISCARD_NONREF,AVDISCARD_ALL);
+    if (shared) shared_video_configure(c);
     if (avcodec_open2(c, &ff_h264_decoder, NULL) < 0) {
         av_free(c);
         return NULL;
@@ -567,15 +584,99 @@ static AVCodecContext *open_h264(int width, int height, int threads, bool fast_d
     return c;
 }
 
-static void close_h264(AVCodecContext **c)
+/* Offline benchmark only: MPEG-2 with an explicit VMX mask, complete pictures,
+ * no parser or shared frames. */
+static AVCodecContext *open_mpeg2_bench(int width, int height, int threads, unsigned vmx)
+{
+    AVCodecContext *c=avcodec_alloc_context3(&ff_mpeg2video_decoder);
+    if (!c) return NULL;
+    c->flags |= CODEC_FLAG_LOW_DELAY;
+    c->err_recognition=AV_EF_CAREFUL | AV_EF_EXPLODE;
+    c->thread_type=FF_THREAD_SLICE;
+    c->thread_count=threads;
+    ff_xbox_mpeg2_flags=ff_xbox_mpeg2_validate(vmx);
+    c->width=width;c->height=height;
+    c->pix_fmt=AV_PIX_FMT_YUV420P;
+    if (avcodec_open2(c,&ff_mpeg2video_decoder,NULL)<0) {
+        av_free(c);
+        return NULL;
+    }
+    return c;
+}
+
+static AVCodecContext *open_stream_decoder(int width, int height)
+{
+    if (!session_mpeg2) {
+        /* h264_cpu_opt: Legacy keeps the original streaming groups;
+         * Optimized adds only hardware-verified, bit-exact groups;
+         * Experimental adds isolated candidates. Read by the DSP init hooks
+         * during avcodec_open2, while no decoder is open. */
+        int flags = XVMX_ALL & ~XVMX_LOOPFILTER;
+        /* Experimental currently adds nothing: every candidate that passed
+         * validation is in XVMX_OPTIMIZED. */
+        if (options.h264_cpu_opt >= 1) flags |= XVMX_OPTIMIZED;
+        ff_xbox_vmx_flags = flags;
+        vlog("[DECODER] H.264 CPU optimization %s (vmx flags 0x%02x)\n",
+             options.h264_cpu_opt == 0 ? "Legacy" : options.h264_cpu_opt == 1 ? "Optimized" : "Experimental", flags);
+        return open_h264(width, height, h264_workers(), options.fast_decode, options.shared_video_frames);
+    }
+    AVCodecContext *c=avcodec_alloc_context3(&ff_mpeg2video_decoder);
+    if (!c) return NULL;
+    c->flags |= CODEC_FLAG_LOW_DELAY;
+    c->err_recognition=AV_EF_CAREFUL | AV_EF_EXPLODE;
+    c->thread_type=FF_THREAD_SLICE;
+    c->thread_count=options.mpeg2_threads == 6 ? 6 : 4;
+    c->slices=options.mpeg2_jobs;
+    /* CPU optimization Optimized adds the direct 16x16 motion path (offline
+     * 1080p60: -0.5..-0.7 ms per picture, bit-exact). Needs the VMX hpel MC.
+     * Experimental adds Moonlight360 v0.6.1's MPEG-2 paths (coefficient table,
+     * local bit reader, vector clearing, small-input IDCT): bit-exact in the
+     * host fixtures, not yet measured live. Each is granted only after its
+     * startup check (ff_xbox_mpeg2_validate). */
+    const unsigned mpeg2_request=(unsigned)options.mpeg2_vmx |
+        (options.h264_cpu_opt >= 1 && (options.mpeg2_vmx & XBOX_MPEG2_MC) ? XBOX_MPEG2_DIRECT : 0u) |
+        (options.h264_cpu_opt >= 2 ? (unsigned)XBOX_MPEG2_V061 : 0u);
+    ff_xbox_mpeg2_flags=ff_xbox_mpeg2_validate(mpeg2_request);
+    vlog("video: MPEG-2 threads=%d row_jobs=%d CPU optimization %s requested=0x%02x active=0x%02x\n",
+         c->thread_count,c->slices,options.h264_cpu_opt == 0 ? "Legacy" : options.h264_cpu_opt == 1 ? "Optimized" : "Experimental",
+         mpeg2_request,ff_xbox_mpeg2_flags);
+    c->width=width;c->height=height;
+    c->pix_fmt=AV_PIX_FMT_YUV420P;
+    if (options.shared_video_frames) shared_video_configure(c);
+    if (avcodec_open2(c,&ff_mpeg2video_decoder,NULL)<0) {
+        av_free(c);
+        return NULL;
+    }
+    mpeg2_parser=av_parser_init(AV_CODEC_ID_MPEG2VIDEO);
+    mpeg2_header_context=avcodec_alloc_context3(&ff_mpeg2video_decoder);
+    if (!mpeg2_parser || !mpeg2_header_context) {
+        if (mpeg2_parser) av_parser_close(mpeg2_parser);
+        mpeg2_parser=NULL;
+        av_freep(&mpeg2_header_context);
+        avcodec_close(c);
+        av_free(c);
+        return NULL;
+    }
+    mpeg2_parser->flags |= PARSER_FLAG_COMPLETE_FRAMES;
+    return c;
+}
+
+static void close_mpeg2_parser(void)
+{
+    if (mpeg2_parser) av_parser_close(mpeg2_parser);
+    mpeg2_parser=NULL;
+    av_freep(&mpeg2_header_context);
+}
+
+static void close_decoder(AVCodecContext **c)
 {
     if (*c) {
-        plat_shutdown_stage("H.264 avcodec_close begin\n");
+        plat_shutdown_stage("FFmpeg avcodec_close begin\n");
         avcodec_close(*c);
-        plat_shutdown_stage("H.264 avcodec_close done; freeing context\n");
+        plat_shutdown_stage("FFmpeg avcodec_close done; freeing context\n");
         av_free(*c);
         *c = NULL;
-        plat_shutdown_stage("H.264 context freed\n");
+        plat_shutdown_stage("FFmpeg context freed\n");
     }
 }
 
@@ -593,7 +694,7 @@ static bool overlay_collect(struct overlay_telemetry *out)
     int dev_page = input_overlay_dev_page();
     DWORD now = GetTickCount(), elapsed = now - overlay_last_ms;
     bool mode_changed = !overlay_has_text || overlay_update_pending || mode != overlay_last_mode || dev_page != overlay_last_dev_page;
-    if (!mode_changed && elapsed < 1000) return false;
+    if (!mode_changed && now-overlay_last_draw_ms<(mode==OVERLAY_DETAILED?250u:1000u)) return false;
 
     struct stream_observations m;
     struct decode_deadline d;
@@ -613,11 +714,10 @@ static bool overlay_collect(struct overlay_telemetry *out)
     net_ts = network_updated_ms;
     video_queue = network_video_queue;
     audio_ms = network_audio_ms;
+    decode_window = pipeline_times[TIME_DECODE];
     if (mode == OVERLAY_DEVELOPER) {
-        decode_window = pipeline_times[TIME_DECODE];
         memcpy(ema, pipeline_ema, sizeof(ema));
     } else {
-        memset(&decode_window, 0, sizeof(decode_window));
         memset(ema, 0, sizeof(ema));
     }
     LeaveCriticalSection(&telemetry_lock);
@@ -659,6 +759,15 @@ static bool overlay_collect(struct overlay_telemetry *out)
     out->decode_stale = out->video_stale || (fps_valid && rates.decoded < 0.5);
 
     out->avg_decode_us = stats.avg_decode_us;
+    if (mode==OVERLAY_DETAILED) {
+        unsigned count=decode_window.count;
+        if (count>OVERLAY_DECODE_SAMPLES) count=OVERLAY_DECODE_SAMPLES;
+        out->decode_history_count=count;
+        unsigned begin=(decode_window.next+GPU_TIME_SAMPLES-count)%GPU_TIME_SAMPLES;
+        for (unsigned i=0;i<count;i++)
+            out->decode_history_us[i]=decode_window.us[(begin+i)%GPU_TIME_SAMPLES];
+        gfx_display_size(&out->display_w,&out->display_h);
+    }
     if (mode == OVERLAY_DEVELOPER && decode_window.count >= 8) {
         out->percentiles_valid = true;
         out->decode_window_samples = decode_window.count < GPU_TIME_SAMPLES ? decode_window.count : GPU_TIME_SAMPLES;
@@ -714,8 +823,9 @@ static bool overlay_collect(struct overlay_telemetry *out)
 
     out->recoveries = d.recoveries;
     out->in_recovery = d.recovery;
-    out->fast_decode = options.fast_decode != 0;
+    out->fast_decode = !session_mpeg2 && options.fast_decode != 0;
     out->decode_threads = stats.decode_threads;
+    out->mpeg2 = session_mpeg2;
     out->slices = session_slices;
     LONG pipe = current_pipeline();
     out->pipeline_cached = (pipe == PIPE_CACHED);
@@ -731,13 +841,14 @@ static bool overlay_collect(struct overlay_telemetry *out)
     out->actual_w = vid_w;
     out->actual_h = vid_h;
     out->display_hz = gfx_display_hz();
-    snprintf(out->backend_name, sizeof(out->backend_name), "FFmpeg");
+    snprintf(out->backend_name, sizeof(out->backend_name), "%s",session_mpeg2?"MPEG-2":"H.264");
 
     if (window_tick || !overlay_has_text)
         overlay_last_alert = overlay_alert_update(&overlay_alerts, out);
     out->alert_kind = overlay_last_alert;
     out->alert_filtered = true;
 
+    overlay_last_draw_ms=now;
     overlay_last_mode = mode;
     overlay_last_dev_page = dev_page;
     overlay_has_text = true;
@@ -945,6 +1056,7 @@ static DWORD present_video(D3DDevice *d,D3DTexture **planes,int cached_slot,
             plat_diagnostics_checkpoint("[FREEZE] first video Present entered\n");
         video_progress_note(VP_PRESENT_CALLED);
         d->Present(NULL,NULL,NULL,NULL);
+        plat_milestone(MS_FIRST_STREAM_PRESENTED);
         if(picture & 1)idr_present_calls++; /* CPU Present call, not scanout proof */
         /* Every call consumed a newly selected slot, even when a resize or
          * cached-to-legacy switch restarted that slot's local serial. */
@@ -1009,6 +1121,7 @@ static int draw_cached_frame(void)
     int slot=cached_video_take(planes,&discarded);
     if (discarded) { InterlockedExchangeAdd((volatile LONG*)&stats.dropped,discarded);stats.render_superseded+=discarded; }
     if (slot<0) { if (update) overlay_update_pending = true; gfx_end(); return 0; }
+    cached_video_sync_shared(d,slot);
     struct frame_pacing_record fp_rec;
     bool have_fp=pacing_active && cached_video_get_slot_meta(slot,&fp_rec);
     video_progress_note(VP_SELECTED);
@@ -1278,7 +1391,18 @@ static void publish_frame(const AVFrame *f)
     cost.verify=h264_diagnostic.capture_yuv && !yuv_upload_compared;
     uint64_t picture=(uint64_t)f->reordered_opaque;
     if(!video_picture_idr(picture,f->key_frame!=0))picture&=~(uint64_t)1;
-    int result=cached_video_publish_picture(planes,pitches,(options.stats_overlay || cost.verify)?&cost:NULL,picture);
+    int shared_why=SHARED_FALLBACK_REASONS;
+    shared_video_frame *shared=options.shared_video_frames && !cost.verify?shared_video_candidate(f,&shared_why):NULL;
+    int result=cached_video_publish_picture(planes,pitches,(options.stats_overlay || cost.verify)?&cost:NULL,picture,shared);
+    if (options.shared_video_frames && result>0) {
+        if (shared) shared_direct_frames++;
+        else if (shared_why>=0 && shared_why<=SHARED_FALLBACK_REASONS) shared_fallback_frames[shared_why]++;
+    }
+    if (result>0 && shared && !shared_frame_logged) {
+        shared_frame_logged=true;
+        vlog("video: direct shared YUV frame %dx%d pitches=%d/%d/%d\n",
+             vid_w,vid_h,pitches[0],pitches[1],pitches[2]);
+    }
     if (cost.verify && result!=0) {
         yuv_upload_compared=true;
         vlog("[H264 DIAG] cached YUV upload comparison %s mismatched_rows=%u callback=%u\n",
@@ -1429,13 +1553,15 @@ static void free_video_buffers(void)
 
 static void free_resources(void)
 {
-    plat_shutdown_stage("Closing H.264 decoder and joining slice workers\n");
-    close_h264(&codec_ctx);
+    plat_shutdown_stage("Closing FFmpeg decoder and joining slice workers\n");
+    close_mpeg2_parser();
+    close_decoder(&codec_ctx);
     plat_shutdown_stage("Freeing decoded AVFrame\n");
     if (dec_frame) avcodec_free_frame(&dec_frame);
     plat_shutdown_stage("Freeing compressed packet buffer\n");
     if (pkt_buf) { _aligned_free(pkt_buf);pkt_buf=NULL; }
     free_video_buffers();
+    if (options.shared_video_frames)shared_video_trim();
 }
 
 static void configure_smoothing_history(bool cached,int height)
@@ -1452,8 +1578,9 @@ static int video_setup(int format, int width, int height, int fps, void *ctx, in
     (void)ctx;
     (void)dr_flags;
 
-    if (format != VIDEO_FORMAT_H264 || !crt_video_dimensions_fit(width, height))
+    if ((format != VIDEO_FORMAT_H264 && format != VIDEO_FORMAT_MPEG2) || !crt_video_dimensions_fit(width, height))
         return -1;
+    session_mpeg2=format==VIDEO_FORMAT_MPEG2;
     if (!frame_event || qpc_freq.QuadPart<=0) {
         InterlockedExchange(&stream_error,VIDEO_STREAM_RESOURCE_ERROR);
         return -1;
@@ -1479,6 +1606,8 @@ static int video_setup(int format, int width, int height, int fps, void *ctx, in
     perf_pressure_read(&pressure_at_setup);
     yuv_captured = false;
     yuv_upload_compared = false;
+    shared_frame_logged=false;
+    shared_direct_frames=0;memset(shared_fallback_frames,0,sizeof(shared_fallback_frames));
     memset(&last_rtp_stats,0,sizeof(last_rtp_stats));rtp_counter_duration_us=0;
     last_complete_frames=last_video_packets=last_video_bytes=last_late_packets=last_lost_frames=0;
     last_data_packets=last_fec_packets=0;
@@ -1509,6 +1638,7 @@ static int video_setup(int format, int width, int height, int fps, void *ctx, in
     LeaveCriticalSection(&telemetry_lock);
     memset(&overlay_previous, 0, sizeof(overlay_previous));
     overlay_last_ms = GetTickCount();
+    overlay_last_draw_ms=overlay_last_ms;
     overlay_last_video_ms = overlay_last_ms;
     network_updated_ms = 0;
     overlay_has_text = overlay_failed = overlay_update_pending = false;
@@ -1529,8 +1659,8 @@ static int video_setup(int format, int width, int height, int fps, void *ctx, in
 
     vlog("video: setup %dx%d, format 0x%x, vmx flags %d, loopfilter selection %02x\n",
          width, height, format, ff_xbox_vmx_flags, ff_xbox_loopfilter_mask);
-    plat_diagnostics_checkpoint("[FREEZE] H264 decoder initialization entered\n");
-    codec_ctx = open_h264(width, height, h264_workers(), options.fast_decode);
+    plat_diagnostics_checkpoint("[FREEZE] FFmpeg decoder initialization entered\n");
+    codec_ctx=open_stream_decoder(width,height);
     dec_frame = avcodec_alloc_frame();
     if (codec_ctx == NULL || dec_frame == NULL) {
         vlog("video: couldn't open the decoder\n");
@@ -1582,9 +1712,10 @@ static int video_setup(int format, int width, int height, int fps, void *ctx, in
 
     slot_pending = slot_rendering = -1;
     tex_next = 0;
-    need_idr = false;
+    need_idr = session_mpeg2;
+    mpeg2_last_frame=0;
     InterlockedExchange(&decoder_reset_requested,0);
-    capture_start();
+    if (!session_mpeg2) capture_start();
     return 0;
 }
 
@@ -1899,6 +2030,11 @@ static void write_frame_pacing_report(void)
 
 static void video_cleanup(void)
 {
+    if (options.shared_video_frames)
+        vlog("[VIDEO] shared frames direct=%u copied: not_user=%u not_physical=%u size=%u layout=%u verify=%u\n",
+             shared_direct_frames,shared_fallback_frames[SHARED_FALLBACK_NOT_USER],
+             shared_fallback_frames[SHARED_FALLBACK_NOT_PHYSICAL],shared_fallback_frames[SHARED_FALLBACK_SIZE],
+             shared_fallback_frames[SHARED_FALLBACK_LAYOUT],shared_fallback_frames[SHARED_FALLBACK_REASONS]);
     if(perf_enabled() || options.stats_overlay || options.frame_pacing_mode!=FRAME_PACING_BASELINE) {
         write_seamless_report();
         write_smoothing_report();
@@ -2169,8 +2305,9 @@ static int video_submit(PDECODE_UNIT du)
     if(InterlockedExchange(&decoder_reset_requested,0)) {
         /* Only this callback owns FFmpeg; slice workers have completed the
          * previous synchronous decode. Do not touch the renderer or audio. */
-        close_h264(&codec_ctx);
-        codec_ctx=open_h264(vid_w,vid_h,h264_workers(),options.fast_decode);
+        close_mpeg2_parser();
+        close_decoder(&codec_ctx);
+        codec_ctx=open_stream_decoder(vid_w,vid_h);
         if(!codec_ctx) {
             InterlockedExchange(&stream_error,VIDEO_STREAM_RESOURCE_ERROR);
             return DR_OK;
@@ -2188,6 +2325,8 @@ static int video_submit(PDECODE_UNIT du)
     }
 
     if (!stats.received) {
+        if (session_mpeg2 && options.mpeg2_threads==6)
+            XSetThreadProcessor(GetCurrentThread(),2);
         xdk_audit_thread("VideoDec/dispatch");
         plat_diagnostics_checkpoint("[FREEZE] first decoder callback\n");
     }
@@ -2196,6 +2335,9 @@ static int video_submit(PDECODE_UNIT du)
         if(smoothing_have_input && frame-smoothing_last_input!=1)cached_video_invalidate_history();
         smoothing_last_input=frame;smoothing_have_input=true;
     }
+    const uint32_t frame_number=(uint32_t)du->frameNumber;
+    const bool mpeg2_gap=session_mpeg2 && stats.received && frame_number-mpeg2_last_frame!=1;
+    if (session_mpeg2) mpeg2_last_frame=frame_number;
     stats.received++;
     if(du->frameType==FRAME_TYPE_IDR)idr_received++;
     if(du->frameHostProcessingLatency)perf_record(PERF_HOST_PROCESSING,(uint32_t)du->frameHostProcessingLatency*100);
@@ -2208,6 +2350,8 @@ static int video_submit(PDECODE_UNIT du)
         LeaveCriticalSection(&telemetry_lock);
     }
 
+    const bool request_mpeg2_keyframe=mpeg2_gap && !need_idr;
+    if (mpeg2_gap) need_idr=true;
     if (du->frameType == FRAME_TYPE_IDR) {
         if (need_idr) {
             avcodec_flush_buffers(codec_ctx);
@@ -2217,7 +2361,7 @@ static int video_submit(PDECODE_UNIT du)
         /* Skip broken P-frames after a decode error so we never draw corrupted
          * macroblocks or waste CPU while waiting for the recovery frame. */
         InterlockedIncrement((volatile LONG *)&stats.dropped);
-        return DR_OK; /* requestDecoderRefresh() already requested an IDR */
+        return request_mpeg2_keyframe ? DR_NEED_IDR : DR_OK;
     }
 
     uint64_t prepare_start=options.stats_overlay?now_us():0;
@@ -2258,6 +2402,26 @@ static int video_submit(PDECODE_UNIT du)
     pkt.data = pkt_buf;
     pkt.size = off;
     pkt.flags = du->frameType == FRAME_TYPE_IDR ? AV_PKT_FLAG_KEY : 0;
+    if (session_mpeg2) {
+        uint8_t *parsed=NULL;
+        int parsed_size=0;
+        mpeg2_parser->pict_type=AV_PICTURE_TYPE_NONE;
+        // The legacy parser writes codec ID, dimensions and reorder hints.
+        // Keep those metadata changes away from the live decoder and its buffers.
+        mpeg2_header_context->codec_id=AV_CODEC_ID_MPEG2VIDEO;
+        int consumed=av_parser_parse2(mpeg2_parser,mpeg2_header_context,&parsed,&parsed_size,
+                                     pkt.data,pkt.size,AV_NOPTS_VALUE,AV_NOPTS_VALUE,-1);
+        const bool mpeg2=mpeg2_header_context->codec_id==AV_CODEC_ID_MPEG2VIDEO;
+        if (consumed!=pkt.size || !parsed || parsed_size!=pkt.size || !mpeg2 ||
+            mpeg2_parser->pict_type<AV_PICTURE_TYPE_I || mpeg2_parser->pict_type>AV_PICTURE_TYPE_B ||
+            ((pkt.flags & AV_PKT_FLAG_KEY) && mpeg2_parser->pict_type!=AV_PICTURE_TYPE_I)) {
+            ++stats.decode_errors;
+            need_idr=true;
+            if(options.refresh_smoothing)cached_video_invalidate_history();
+            return DR_NEED_IDR;
+        }
+        pkt.data=parsed;
+    }
     /* FFmpeg get_buffer() stores this on the picture; output may belong to an
      * earlier call. Do not infer output identity from the current decode unit. */
     codec_ctx->reordered_opaque=(int64_t)video_picture_tag((uint32_t)du->frameNumber,
@@ -2271,7 +2435,7 @@ static int video_submit(PDECODE_UNIT du)
     bool skipped=decode_deadline_before(&deadline, options.fast_decode!=0, options.target_fps,
                                      du->enqueueTimeUs, LiGetMicroseconds(), stats.avg_decode_us);
     /* Restore the original decoder-thread-only overload policy between calls. */
-    codec_ctx->skip_loop_filter=(enum AVDiscard)h264_reference_filter(XDK_H264_REFERENCE_MODE,
+    if (!session_mpeg2) codec_ctx->skip_loop_filter=(enum AVDiscard)h264_reference_filter(XDK_H264_REFERENCE_MODE,
         options.fast_decode!=0,skipped,AVDISCARD_DEFAULT,AVDISCARD_NONREF,AVDISCARD_ALL);
     if(options.stats_overlay || perf_enabled()) {
         uint64_t now=LiGetMicroseconds(),age=now>=du->enqueueTimeUs?now-du->enqueueTimeUs:0;
@@ -2293,8 +2457,8 @@ static int video_submit(PDECODE_UNIT du)
     dt = now_us() - t0;
     if(trace){trace->decode_us=(uint32_t)dt;trace->got=got;trace->ret=ret;
         trace->flags=got?av_frame_get_decode_error_flags(dec_frame):0;trace->output=got?(uint32_t)dec_frame->reordered_opaque>>1:0;}
-    parallel_observe((uint32_t)du->frameNumber,dt,du->frameType==FRAME_TYPE_IDR);
-    if (stats.decoded < 8 || (stats.decoded & 63) == 0) {
+    if (!session_mpeg2) parallel_observe((uint32_t)du->frameNumber,dt,du->frameType==FRAME_TYPE_IDR);
+    if (!session_mpeg2 && (stats.decoded < 8 || (stats.decoded & 63) == 0)) {
         FFH264ParallelDiagnostic pd;
         if (ff_h264_xbox_parallel_diagnostic(codec_ctx, &pd) && pd.slices > 0)
             InterlockedExchange(&stream_deblock_off, (pd.raw_idc[1] == pd.slices) ? 1 : 0);
@@ -2321,7 +2485,7 @@ static int video_submit(PDECODE_UNIT du)
         int decode_flags = av_frame_get_decode_error_flags(dec_frame);
         if (decode_flags) {
             if (stats.decode_errors++ < 20)
-                vlog("[H264 CORRUPT] frame=%d flags=0x%x bytes=%d got=%d ret=%d workers=%d fast=%d\n",
+                vlog("[VIDEO CORRUPT] frame=%d flags=0x%x bytes=%d got=%d ret=%d workers=%d fast=%d\n",
                      du->frameNumber,decode_flags,off,got,ret,stats.decode_threads,h264_diagnostic.fast_flag);
             need_idr=true;if(options.refresh_smoothing)cached_video_invalidate_history();
             return DR_NEED_IDR;
@@ -2362,7 +2526,7 @@ static int video_submit(PDECODE_UNIT du)
         }
         decode_us_sum += dt;
         if(!launch_decode_notified){launch_decoded();launch_decode_notified=true;}
-        if(stats.decoded==1)plat_diagnostics_checkpoint("[FREEZE] first frame upload entered\n");
+        if(stats.decoded==1){plat_diagnostics_checkpoint("[FREEZE] first frame upload entered\n");plat_milestone(MS_FIRST_DECODED);}
         capture_decoded_yuv_once(dec_frame,du->frameNumber);
         {
             bool track_fp = overlay_telemetry_active() || options.frame_pacing_mode != FRAME_PACING_BASELINE;
@@ -2459,6 +2623,8 @@ static const struct {
     unsigned loopfilter_mask;
     int threads;
     bool thread_matrix;
+    int codec;          /* 0 H.264, 1 MPEG-2: runs only on captures of that codec */
+    unsigned mpeg2_vmx; /* MPEG-2 only: ff_xbox_mpeg2 request mask */
 } bench_configs[] = {
     { "C full", 0, false, 0, XVMX_LF_ALL, 4, false },
     { "QPEL full", XVMX_QPEL, false, 0, XVMX_LF_ALL, 4, false },
@@ -2467,6 +2633,18 @@ static const struct {
     { "Loop Filter full", XVMX_LOOPFILTER, false, 0, XVMX_LF_ALL, 4, false },
     { "All VMX full", XVMX_ALL, false, 0, XVMX_LF_ALL, 4, false },
     { "All VMX C LF full", XVMX_ALL & ~XVMX_LOOPFILTER, false, 0, XVMX_LF_ALL, 4, false },
+    /* Moonlight360 v0.5.0 backport: hashes must match "C full". */
+    { "Optimized full", (XVMX_ALL & ~XVMX_LOOPFILTER) | XVMX_OPTIMIZED, false, 0, 0, 4, false },
+#if XDK_H264_LEAN_REPLAY
+    { "Optimized full 24 slices 6 workers", (XVMX_ALL & ~XVMX_LOOPFILTER) | XVMX_OPTIMIZED, false, 0, 0, 6, false },
+#endif
+    { "Optimized VMX LF full", XVMX_ALL | XVMX_OPTIMIZED, false, 0, XVMX_LF_ALL, 4, false },
+    { "MB deblock full", (XVMX_ALL & ~XVMX_LOOPFILTER) | XVMX_LFSTRENGTH | XVMX_MBDEBLOCK, false, 0, 0, 4, false },
+    /* Same as "All VMX C LF full", run after the candidates: order bias check. */
+    { "Shipping repeat full", XVMX_ALL & ~XVMX_LOOPFILTER, false, 0, 0, 4, false },
+    { "MB deblock repeat full", (XVMX_ALL & ~XVMX_LOOPFILTER) | XVMX_LFSTRENGTH | XVMX_MBDEBLOCK, false, 0, 0, 4, false },
+    { "MB deblock + slice order full", (XVMX_ALL & ~XVMX_LOOPFILTER) | XVMX_LFSTRENGTH | XVMX_MBDEBLOCK | XVMX_SLICEORDER, false, 0, 0, 4, false },
+    { "Slice order only full", (XVMX_ALL & ~XVMX_LOOPFILTER) | XVMX_SLICEORDER, false, 0, 0, 4, false },
     { "Tuned C LF full", XVMX_QPEL | XVMX_IDCT | XVMX_PREFETCH, false, 0, 0, 4, false },
     { "Tuned V normal full", XVMX_QPEL | XVMX_IDCT | XVMX_PREFETCH | XVMX_LOOPFILTER,
       false, 0, XVMX_LF_VERTICAL & XVMX_LF_NORMAL, 4, false },
@@ -2478,6 +2656,24 @@ static const struct {
     { "Threads 3 FAST", XVMX_ALL & ~XVMX_LOOPFILTER, true, 1, 0, 3, true },
     { "Threads 4 FAST", XVMX_ALL & ~XVMX_LOOPFILTER, true, 1, 0, 4, true },
     { "Threads 5 FAST", XVMX_ALL & ~XVMX_LOOPFILTER, true, 1, 0, 5, true },
+    /* MPEG-2 captures (capture-info codec=mpeg2); own reference group. */
+    { "MPEG-2 C", 0, false, 9, 0, 4, false, 1, 0 },
+    { "MPEG-2 VMX", 0, false, 9, 0, 4, false, 1, XBOX_MPEG2_IDCT | XBOX_MPEG2_DC | XBOX_MPEG2_MC },
+    { "MPEG-2 VMX direct MC", 0, false, 9, 0, 4, false, 1, XBOX_MPEG2_IDCT | XBOX_MPEG2_DC | XBOX_MPEG2_MC | XBOX_MPEG2_DIRECT },
+    { "MPEG-2 VMX repeat", 0, false, 9, 0, 4, false, 1, XBOX_MPEG2_IDCT | XBOX_MPEG2_DC | XBOX_MPEG2_MC },
+    { "MPEG-2 VMX direct MC repeat", 0, false, 9, 0, 4, false, 1, XBOX_MPEG2_IDCT | XBOX_MPEG2_DC | XBOX_MPEG2_MC | XBOX_MPEG2_DIRECT },
+    { "MPEG-2 VMX direct MC 6T", 0, false, 9, 0, 6, false, 1, XBOX_MPEG2_IDCT | XBOX_MPEG2_DC | XBOX_MPEG2_MC | XBOX_MPEG2_DIRECT },
+#define BENCH_MPEG2_D (XBOX_MPEG2_IDCT | XBOX_MPEG2_DC | XBOX_MPEG2_MC | XBOX_MPEG2_DIRECT)
+    /* Moonlight360 v0.6.1 (af533bc) on top of "VMX direct MC", one change at a time, then together; hashes must
+     * match "MPEG-2 C". The base runs again after them (order bias). */
+    { "MPEG-2 v061 coef table", 0, false, 9, 0, 4, false, 1, BENCH_MPEG2_D | XBOX_MPEG2_COEF },
+    { "MPEG-2 v061 coef + local reader", 0, false, 9, 0, 4, false, 1, BENCH_MPEG2_D | XBOX_MPEG2_COEF | XBOX_MPEG2_READER },
+    { "MPEG-2 v061 vector clear", 0, false, 9, 0, 4, false, 1, BENCH_MPEG2_D | XBOX_MPEG2_CLEAR },
+    { "MPEG-2 v061 small IDCT", 0, false, 9, 0, 4, false, 1, BENCH_MPEG2_D | XBOX_MPEG2_IDCT_SMALL },
+    { "MPEG-2 v061 all", 0, false, 9, 0, 4, false, 1, BENCH_MPEG2_D | XBOX_MPEG2_V061 },
+    { "MPEG-2 VMX direct MC repeat 2", 0, false, 9, 0, 4, false, 1, BENCH_MPEG2_D },
+    { "MPEG-2 v061 all repeat", 0, false, 9, 0, 4, false, 1, BENCH_MPEG2_D | XBOX_MPEG2_V061 },
+    { "MPEG-2 v061 all 6T", 0, false, 9, 0, 6, false, 1, BENCH_MPEG2_D | XBOX_MPEG2_V061 },
 };
 #define BENCH_RUNS (sizeof(bench_configs) / sizeof(bench_configs[0]))
 
@@ -2496,6 +2692,9 @@ struct bench {
     bool reference_valid;
     double p50[BENCH_RUNS], p95[BENCH_RUNS], p99[BENCH_RUNS];
     bool failed[BENCH_RUNS];
+    bool skipped[BENCH_RUNS];   /* config of the other codec */
+    int codec;                  /* 0 H.264, 1 MPEG-2 (capture-info codec=mpeg2) */
+    int hash_run;               /* first run executed: plane hashes and hash file */
     volatile bool done;
 };
 
@@ -2560,10 +2759,25 @@ static void bench_run(struct bench *b, int run)
     }
 #endif
 
+    if (bench_configs[run].codec != b->codec) {
+        b->skipped[run] = true;
+#ifdef XDK_H264_STAGE_PROFILE
+        free(prof_totals);
+        free(prof_ring);
+#endif
+        free(times);
+        if (frame)
+            avcodec_free_frame(&frame);
+        free(buf);
+        return;
+    }
+    if (b->hash_run < 0) b->hash_run = run;
     if (!reference && !b->reference_valid) b->failed[run] = true;
     ff_xbox_vmx_flags = bench_configs[run].flags;
     ff_xbox_loopfilter_mask = bench_configs[run].loopfilter_mask;
-    c = open_h264(b->w, b->h, bench_configs[run].threads, bench_configs[run].fast_decode);
+    c = b->codec == 1 ? open_mpeg2_bench(b->w, b->h, bench_configs[run].threads, bench_configs[run].mpeg2_vmx)
+                      : open_h264(b->w, b->h, bench_configs[run].threads, bench_configs[run].fast_decode,
+                                  false, b->captured_slices);
     if (c == NULL || frame == NULL || buf == NULL || times == NULL) {
         b->failed[run] = true;
         if (reference) { b->reference_count = 0; b->reference_valid = false; }
@@ -2572,7 +2786,7 @@ static void bench_run(struct bench *b, int run)
         free(prof_ring);
 #endif
         free(times);
-        close_h264(&c);
+        close_decoder(&c);
         if (frame)
             avcodec_free_frame(&frame);
         free(buf);
@@ -2618,7 +2832,7 @@ static void bench_run(struct bench *b, int run)
         if (ret < 0) { b->failed[run] = true; break; }
         if (got) {
             uint32_t hsh = frame_hash(frame, b->w, b->h);
-            if (run==0 && out<600)
+            if (run==b->hash_run && out<600)
                 for(int plane=0;plane<3;plane++)
                     b->plane_hash[out][plane]=frame_plane_hash(frame,b->w,b->h,plane);
             if (reference)
@@ -2689,7 +2903,7 @@ static void bench_run(struct bench *b, int run)
          b->ms[run], b->worst_ms[run], b->p50[run], b->p95[run], b->p99[run], out, b->mismatches[run], b->failed[run]);
     free(times);
 
-    close_h264(&c);
+    close_decoder(&c);
     avcodec_free_frame(&frame);
     free(buf);
 }
@@ -2715,6 +2929,19 @@ static DWORD WINAPI bench_main(LPVOID arg)
 
     for (run = 0; run < (int)BENCH_RUNS; run++) {
         b->run = run;
+#if XDK_H264_LEAN_REPLAY
+        if(b->codec==0 && b->captured_slices==24) {
+            if(run!=0 && strcmp(bench_configs[run].name,"Optimized full") &&
+                strcmp(bench_configs[run].name,"Optimized full 24 slices 6 workers")) {
+                b->skipped[run]=true;
+                continue;
+            }
+            XSetThreadProcessor(GetCurrentThread(),bench_configs[run].threads==6?2:0);
+        } else if(bench_configs[run].codec==0 && bench_configs[run].threads==6) {
+            b->skipped[run]=true;
+            continue;
+        }
+#endif
         bench_run(b, run);
     }
     ff_xbox_vmx_flags = saved;
@@ -2734,6 +2961,7 @@ bool plat_benchmark_available(void)
 
 void plat_run_benchmark(void)
 {
+    plat_prepare_video();
 #if XDK_VMX_AB_EXPERIMENT
     vmx_ab_screen();
     return;
@@ -2773,6 +3001,8 @@ void plat_run_benchmark(void)
         return;
     }
     char *metadata=storage_read("capture-info.txt",NULL);
+    b.hash_run=-1;
+    if(metadata && strstr(metadata,"\ncodec=mpeg2"))b.codec=1;
     if(metadata) {
         struct xdk_capture_info info;
         if(xdk_capture_info_parse(metadata,b.data,len,&info)) {
@@ -2815,6 +3045,7 @@ void plat_run_benchmark(void)
     /* Offline benchmark only. Keep actual native results outside the short
      * RAM log ring, and never write a report per streaming frame. */
     for (i = 0; i < (int)BENCH_RUNS; i++) {
+        if (b.skipped[i]) continue;
         int written = snprintf(report + report_used, sizeof(report) - report_used,
             "%s threads=%d filter=%s avg=%.3f p50=%.3f p95=%.3f p99=%.3f max=%.3f ms frames=%u mismatches=%u failed=%d\n",
             bench_configs[i].name, bench_configs[i].threads,
@@ -2830,7 +3061,7 @@ void plat_run_benchmark(void)
     if(tail>0 && (size_t)tail<sizeof(report)-report_used) report_used+=tail;
     if (!storage_write("decoder-benchmark.txt", report, report_used))
         vlog("Benchmark report could not be saved\n");
-    if(!b.failed[0] && b.decoded[0]==b.frames) {
+    if(b.hash_run>=0 && !b.failed[b.hash_run] && b.decoded[b.hash_run]==b.frames) {
         char *hashes=(char*)malloc(32768);
         if(hashes) {
             size_t used=0;
@@ -2857,6 +3088,7 @@ void plat_run_benchmark(void)
     }
 
     for (i = 0; i < (int)BENCH_RUNS; i++) {
+        if (b.skipped[i]) continue;
         rows[n].label = bench_configs[i].name;
         _snprintf(rows[n].value, sizeof(rows[n].value), "avg%.1f 50/95/99 %.1f/%.1f/%.1f max%.1f n%u !%u%s",
                   b.ms[i], b.p50[i], b.p95[i], b.p99[i], b.worst_ms[i], b.decoded[i], b.mismatches[i],

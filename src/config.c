@@ -16,7 +16,13 @@ void config_defaults(struct config *c)
     desktop_defaults(&c->desktop);
     fe_settings_defaults(&c->explorer);
     c->ui_motion = true;
+    c->ui_effects = true;
+    c->home_layout = CONFIG_HOME_HOST_HUB;
+    c->ui_theme = 1; /* Aurora */
+    c->ui_backdrop = 0; /* Contours */
+    c->library_layout = 1; /* Grid */
     c->menu_sounds = true;c->menu_volume = 18;
+    c->language = CONFIG_LANGUAGE_AUTO; /* new installs follow the Xbox language */
     c->width = 1280;
     c->height = 720;
     c->fps = CONFIG_FPS_DEFAULT;
@@ -32,11 +38,14 @@ void config_defaults(struct config *c)
     c->audio_mode = 0;
     c->mouse_speed=100;c->mouse_acceleration=0;c->mouse_scroll_ms=100;
     c->stream_profile = CONFIG_PROFILE_SMOOTH;
-    c->launch_cover_ms = 1000;
+    c->launch_cover_ms = 0;
     c->launch_animation = true;
     c->mdns_discovery = true;
     c->thread_layout = 1;
     c->decode_workers = 4;
+    c->mpeg2_threads = 4;
+    c->mpeg2_vmx = 7;
+    c->h264_cpu_opt = 1;
     c->aurora_direct_enabled=true;
     c->pc_guide_enabled=true;
     c->crt_size_x = 100;
@@ -162,13 +171,20 @@ void config_load(struct config *c)
         else if (!strcmp(line,"mouse_hud")) {int v=atoi(eq+1);c->mouse_hud=v>=0 && v<3?v:0;}
         else if (!strcmp(line,"stream_menu_style")) {int v=atoi(eq+1);c->stream_menu_style=v==1?1:0;}
         else if (!strcmp(line,"ui_motion"))c->ui_motion=!strcmp(eq+1,"1");
+        else if (!strcmp(line,"ui_effects"))c->ui_effects=!strcmp(eq+1,"1");
+        else if (!strcmp(line,"home_layout")) {int v=atoi(eq+1);c->home_layout=v>=0 && v<CONFIG_HOME_LAYOUT_COUNT?v:c->home_layout;}
+        else if (!strcmp(line,"ui_theme")) {int v=atoi(eq+1);c->ui_theme=v>=0 && v<CONFIG_THEME_COUNT?v:c->ui_theme;}
+        else if (!strcmp(line,"ui_backdrop")) {int v=atoi(eq+1);c->ui_backdrop=v>=0 && v<=3?v:c->ui_backdrop;}
+        else if (!strcmp(line,"library_layout")) {int v=atoi(eq+1);c->library_layout=v>=0 && v<3?v:c->library_layout;}
         else if (!strcmp(line,"menu_sounds"))c->menu_sounds=!strcmp(eq+1,"1");
         else if (!strcmp(line,"menu_volume")) {int v=atoi(eq+1);c->menu_volume=v>=0 && v<=100?v:18;}
         else if (!strcmp(line,"ui_background")) {int v=atoi(eq+1);c->ui_background=v>=0 && v<5?v:0;}
         else if (!strcmp(line,"ui_accent")) {int v=atoi(eq+1);c->ui_accent=v>=0 && v<4?v:0;}
         else if (!strcmp(line, "language")) {
+            /* Legacy 0/1/2 and explicit choices load as saved; Auto stays Auto.
+             * An unreadable value keeps the old fallback, English. */
             int language=atoi(eq+1);
-            c->language=language>=0 && language<CONFIG_LANGUAGE_COUNT?language:CONFIG_LANGUAGE_ENGLISH;
+            c->language=ui_language_preference_valid(language)?language:CONFIG_LANGUAGE_ENGLISH;
         }
         else if (!strcmp(line, "thread_layout")) c->thread_layout=atoi(eq+1)==1;
         else if (!strcmp(line, "decode_workers")) c->decode_workers=atoi(eq+1)==3?3:4;
@@ -195,6 +211,22 @@ void config_load(struct config *c)
             c->packet_size = atoi(eq + 1);
         else if (!strcmp(line, "fast_decode"))
             c->fast_decode = fast_decode_parse(eq + 1);
+        else if (!strcmp(line, "video_codec"))
+            c->stream_codec = stream_codec_parse(eq + 1);
+        else if (!strcmp(line, "h264_cpu_opt")) {
+            long m = strtol(eq + 1, NULL, 10);
+            c->h264_cpu_opt = m >= 0 && m <= 2 ? (int)m : 1;
+        }
+        else if (!strcmp(line, "mpeg2_vmx"))
+            c->mpeg2_vmx = (int)(strtoul(eq + 1, NULL, 10) & 7u);
+        else if (!strcmp(line, "mpeg2_threads"))
+            c->mpeg2_threads = atoi(eq + 1) == 6 ? 6 : 4;
+        else if (!strcmp(line, "mpeg2_jobs")) {
+            long jobs = strtol(eq + 1, NULL, 10);
+            c->mpeg2_jobs = jobs >= 4 && jobs <= 16 ? (int)jobs : 0;
+        }
+        else if (!strcmp(line, "shared_video_frames"))
+            c->shared_video_frames = atoi(eq + 1) != 0;
         else if (!strcmp(line, "decoder_backend"))
             c->decoder_backend = video_decoder_parse(eq + 1);
         else if (!strcmp(line, "renderer")) {
@@ -336,7 +368,9 @@ size_t config_serialize(const struct config *c,char *buf,size_t capacity)
         "# gpu (default), cpu, or cpu_hwcolor (experimental)\n"
         "renderer=%s\n"
         "# next-session decoder: ffmpeg (default), system_gpu (unavailable), auto\n"
-        "decoder_backend=%s\n"
+        "decoder_backend=%s\nvideo_codec=%s\nmpeg2_vmx=%d\nmpeg2_threads=%d\nmpeg2_jobs=%d\nshared_video_frames=%d\n"
+        "# H.264 CPU decoder: 0 Legacy, 1 Optimized (bit-exact, default), 2 Experimental\n"
+        "h264_cpu_opt=%d\n"
         "# GPU renderer: wait for vertical blank before showing a frame (no tearing)\n"
         "vsync=%d\n"
         "sops=%d\n"
@@ -353,7 +387,8 @@ size_t config_serialize(const struct config *c,char *buf,size_t capacity)
         "aurora_enabled=%d\naurora_direct_enabled=%d\nartwork_cache_enabled=%d\nartwork_cache_mb=%d\naurora_cache_handling=%d\naurora_shortcuts_folder=%s\naurora_main_xex=%s\naurora_path=%s\naurora_default_profile=%s\n",
         c->host,c->host_uuid, c->width, c->height, c->fps, c->bitrate_kbps, c->packet_size, c->slice_count,
         c->fast_decode, c->renderer == 1 ? "cpu" : c->renderer == 2 ? "cpu_hwcolor" : "gpu",
-        video_decoder_key(c->decoder_backend),
+        video_decoder_key(c->decoder_backend),stream_codec_key(c->stream_codec),
+        c->mpeg2_vmx,c->mpeg2_threads,c->mpeg2_jobs,c->shared_video_frames,c->h264_cpu_opt,
         c->vsync, c->sops, c->local_audio, c->audio_mode,c->mouse_speed,c->mouse_acceleration,c->mouse_scroll_ms, c->quit_combo, c->stick_deadzone, c->session_report,
         config_overlay_mode(c)!=0, c->diagnostic_log,config_overlay_mode(c),c->image_quality,c->history_enabled,
         c->user_profile,c->launch_cover_ms,c->launch_animation,config_profile_key(config_video_preset(c)),c->mdns_discovery?"true":"false",
@@ -375,14 +410,14 @@ size_t config_serialize(const struct config *c,char *buf,size_t capacity)
         "fe_view=%d\nfe_sort_by=%d\nfe_sort_dir=%d\nfe_folders_first=%d\nfe_show_extensions=%d\n"
         "fe_show_hidden=%d\nfe_show_sizes=%d\nfe_show_preview=%d\nfe_confirm_delete=%d\n"
         "fe_remember_last_dir=%d\nfe_thumbnail_cache=%d\nfe_last_dir=%s\n"
-        "update_channel=%s\nauto_update_check=%d\n",
+        "update_channel=%s\nauto_update_check=%d\nui_effects=%d\nhome_layout=%d\nui_theme=%d\nlibrary_layout=%d\nui_backdrop=%d\n",
         c->crt_integer_scale,c->crt_size_x,c->crt_size_y,c->crt_overscan,c->frame_pacing_mode,
         c->explorer.view_mode,c->explorer.sort_by,c->explorer.sort_dir,
         c->explorer.folders_first?1:0,c->explorer.show_extensions?1:0,
         c->explorer.show_hidden?1:0,c->explorer.show_sizes?1:0,
         c->explorer.show_preview_pane?1:0,c->explorer.confirm_delete?1:0,
         c->explorer.remember_last_dir?1:0,c->explorer.thumbnail_cache?1:0,c->explorer.last_dir,
-        c->update_channel==1?"beta":"stable",c->auto_update_check?1:0);
+        c->update_channel==1?"beta":"stable",c->auto_update_check?1:0,c->ui_effects?1:0,c->home_layout,c->ui_theme,c->library_layout,c->ui_backdrop);
     if(added<0 || (size_t)added>=capacity-n)return 0;n+=added;
     return (size_t)n;
 }
@@ -470,7 +505,9 @@ void config_apply_preset(struct config *c, int preset)
         {640,480,60,9000},{640,480,60,10000},{640,480,30,8000},{640,480,60,12000}, /* 7..10: hidden legacy CRT */
         {640,480,60,3000},    /* 11: CRT */
         {640,240,60,3000},    /* 12: CRT Retro (240p) */
-        {1280,720,60,6000}    /* 13: Low Latency (720p60 6 Mbps, VSync Off, Fast Decode Off) */
+        {1280,720,60,6000},   /* 13: Low Latency */
+        {1920,1080,60,30000}, /* 14: MPEG-2 1080p60 */
+        {1920,1080,60,30000}  /* 15: H.264 Lean 1080p60 */
     };
     if(preset<0 || preset>=CONFIG_PROFILE_COUNT)return;
     if(!preset){config_customize_stream(c);return;}
@@ -483,7 +520,25 @@ void config_apply_preset(struct config *c, int preset)
     next.crt_pos_x=0;next.crt_pos_y=0;
     next.frame_pacing_mode=FRAME_PACING_LATEST_WINS;
     next.crt_origin_preset=config_is_crt_factory(preset)?preset:0;
-    if(preset==CONFIG_PROFILE_LOW_LATENCY) {
+    next.stream_codec=STREAM_CODEC_H264;
+    if(preset==CONFIG_PROFILE_MPEG2_1080) {
+        next.stream_codec=STREAM_CODEC_MPEG2;
+        next.fast_decode=false;next.gpu_post_deblock=0;next.renderer=0;next.vsync=true;
+        next.image_quality=0;next.adaptive_quality=0;next.slice_count=0;
+        next.refresh_interval_ms=0;next.refresh_smoothing=0;
+    } else if(preset==CONFIG_PROFILE_H264_LEAN_1080) {
+        next.fast_decode=false;
+        next.gpu_post_deblock=0;
+        next.renderer=0;
+        next.vsync=true;
+        next.packet_size=1024;
+        next.slice_count=0; /* Auto requests 12 slices at 1080p60. */
+        next.decode_workers=4;
+        next.image_quality=0;
+        next.adaptive_quality=0;
+        next.refresh_interval_ms=0;
+        next.refresh_smoothing=0;
+    } else if(preset==CONFIG_PROFILE_LOW_LATENCY) {
         next.fast_decode=false;next.gpu_post_deblock=0;next.renderer=0;next.vsync=false;next.packet_size=1024;next.slice_count=0;
         next.image_quality=0;next.adaptive_quality=0;next.audio_mode=0;
         next.refresh_interval_ms=0;next.refresh_smoothing=0;next.smoothing_strength=0;
@@ -515,12 +570,19 @@ bool config_profile_is_visible(int preset)
 {
     return preset>0 && preset<CONFIG_PROFILE_COUNT && !config_profile_is_legacy(preset);
 }
+bool config_profile_is_primary(int preset)
+{
+    return preset==CONFIG_PROFILE_SMOOTH || preset==CONFIG_PROFILE_PERFORMANCE ||
+           preset==CONFIG_PROFILE_STANDARD || preset==CONFIG_PROFILE_WIRELESS ||
+           preset==CONFIG_PROFILE_CRT_DISPLAY;
+}
 int config_visible_factory_profiles(int *out,int capacity)
 {
     static const int order[]={
         CONFIG_PROFILE_SMOOTH, CONFIG_PROFILE_PERFORMANCE,
-        CONFIG_PROFILE_QUALITY, CONFIG_PROFILE_STANDARD, CONFIG_PROFILE_1080_SMOOTH,
-        CONFIG_PROFILE_WIRELESS, CONFIG_PROFILE_CRT_DISPLAY, CONFIG_PROFILE_CRT_RETRO_240P
+        CONFIG_PROFILE_QUALITY, CONFIG_PROFILE_STANDARD, CONFIG_PROFILE_1080_SMOOTH, CONFIG_PROFILE_H264_LEAN_1080,
+        CONFIG_PROFILE_WIRELESS, CONFIG_PROFILE_CRT_DISPLAY, CONFIG_PROFILE_CRT_RETRO_240P,
+        CONFIG_PROFILE_MPEG2_1080
     };
     int n=0;
     for(size_t i=0;i<sizeof(order)/sizeof(order[0]);i++)if(config_profile_is_visible(order[i])){
@@ -662,7 +724,7 @@ int config_video_preset(const struct config *c)
        c->stream_profile==CONFIG_PROFILE_LOW_LATENCY)return 0;
     struct config test=*c;config_apply_preset(&test,c->stream_profile);
     return c->width==test.width && c->height==test.height && c->fps==test.fps &&
-        c->bitrate_kbps==test.bitrate_kbps?c->stream_profile:0;
+        c->bitrate_kbps==test.bitrate_kbps && c->stream_codec==test.stream_codec?c->stream_profile:0;
 }
 bool config_crt_display_commit(struct config *c,bool enable)
 {
@@ -673,12 +735,12 @@ bool config_crt_display_commit(struct config *c,bool enable)
 }
 const char *config_preset_name(int preset)
 {
-    static const char *names[]={"Custom","Smooth","Performance","High Quality (Experimental)","Standard","1080p30 (Experimental)","Wireless Stable","TV CRT (4:3)","CRT Smooth","CRT Stable","CRT Quality Experimental","CRT","CRT Retro (240p)","Low Latency"};
+    static const char *names[]={"Custom","Smooth","Performance","High Quality (Experimental)","Standard","1080p30 (Experimental)","Wireless Stable","TV CRT (4:3)","CRT Smooth","CRT Stable","CRT Quality Experimental","CRT","CRT Retro (240p)","Low Latency","1080p60 MPEG-2 (Experimental)","1080p60 H.264 Lean (Experimental)"};
     return names[preset>=0 && preset<CONFIG_PROFILE_COUNT?preset:0];
 }
 const char *config_profile_key(int preset)
 {
-    static const char *names[]={"custom","smooth","performance","maximum_quality","standard","1080_smooth","wireless_stable","tv_crt_4_3","crt_smooth","crt_stable","crt_quality_experimental","crt","crt_retro_240p","low_latency"};
+    static const char *names[]={"custom","smooth","performance","maximum_quality","standard","1080_smooth","wireless_stable","tv_crt_4_3","crt_smooth","crt_stable","crt_quality_experimental","crt","crt_retro_240p","low_latency","1080_mpeg2","1080_h264_lean"};
     return names[preset>=0 && preset<CONFIG_PROFILE_COUNT?preset:0];
 }
 
@@ -782,7 +844,7 @@ static bool profile_options_valid(const struct stream_options *o)
     return crt_stream_resolution_supported(o->width, o->height) &&
         config_fps_supported(o->fps) && o->bitrate_kbps>=CONFIG_BITRATE_MIN && o->bitrate_kbps<=CONFIG_BITRATE_MAX &&
         o->packet_size>=512 && o->packet_size<=1400 && config_slices_supported(o->slice_count) &&
-        o->fast_decode>=0 && o->fast_decode<=FAST_DECODE_COMPAT_VALUE && o->renderer>=0 && o->renderer<=2 &&
+        o->stream_codec>=0 && o->stream_codec<STREAM_CODEC_COUNT && o->fast_decode>=0 && o->fast_decode<=FAST_DECODE_COMPAT_VALUE && o->renderer>=0 && o->renderer<=2 &&
         o->vsync>=0 && o->vsync<=1 && o->sops>=0 && o->sops<=1 && o->local_audio>=0 && o->local_audio<=1 &&
         o->image_quality>=0 && o->image_quality<=2 && o->adaptive_quality>=0 && o->adaptive_quality<=1 &&
         o->thread_layout>=0 && o->thread_layout<=1 && (o->decode_workers==3 || o->decode_workers==4) && o->audio_mode>=0 && o->audio_mode<=1 && config_refresh_interval_supported(o->refresh_interval_ms) && o->crt_clarity>=0 && o->crt_clarity<=1 && o->new_options_owned>=0 && o->new_options_owned<=1 &&
@@ -802,7 +864,7 @@ void config_profile_capture(struct stream_options *o,const struct config *c)
 {
     o->width=c->width;o->height=c->height;o->fps=c->fps;o->bitrate_kbps=c->bitrate_kbps;
     o->packet_size=c->packet_size;o->slice_count=c->slice_count;
-    o->fast_decode=c->fast_decode;o->renderer=c->renderer;o->vsync=c->vsync;
+    o->fast_decode=c->fast_decode;o->renderer=c->renderer;o->vsync=c->vsync;o->stream_codec=c->stream_codec;
     o->sops=c->sops;o->local_audio=c->local_audio;o->image_quality=c->image_quality;
     o->adaptive_quality=c->adaptive_quality;o->thread_layout=c->thread_layout;o->decode_workers=c->decode_workers;o->audio_mode=c->audio_mode;
     o->refresh_interval_ms=c->refresh_interval_ms;o->crt_clarity=c->crt_clarity;o->new_options_owned=1;
@@ -839,12 +901,16 @@ static bool profiles_valid(const struct user_profiles *p)
 size_t config_profiles_serialize(const struct user_profiles *p,char *text,size_t cap)
 {
     if(!profiles_valid(p))return 0;
-    int n=snprintf(text,cap,"XENON_PROFILES 8 %u %d\n",p->generation,p->count);
+    bool codec_field=false;
+    for(int i=0;i<p->count;i++)if(p->items[i].options.stream_codec!=STREAM_CODEC_H264)codec_field=true;
+    int n=snprintf(text,cap,"XENON_PROFILES %d %u %d\n",codec_field?9:8,p->generation,p->count);
     if(n<0 || (size_t)n>=cap)return 0;size_t used=(size_t)n;
     for(int i=0;i<p->count;i++) {
         const struct user_stream_profile *r=p->items+i;const struct stream_options *o=&r->options;
-        n=snprintf(text+used,cap-used,"%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n",r->name,
+        n=snprintf(text+used,cap-used,"%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d",r->name,
             o->width,o->height,o->fps,o->bitrate_kbps,o->packet_size,o->slice_count,o->fast_decode,o->renderer,o->vsync,o->sops,o->local_audio,o->image_quality,o->adaptive_quality,o->thread_layout,o->decode_workers,o->audio_mode,o->refresh_interval_ms,o->crt_clarity,o->new_options_owned,o->refresh_smoothing,o->smoothing_strength,o->smoothing_options_owned,o->crt_scaling,o->crt_aspect,o->crt_pos_x+20,o->crt_pos_y+20,o->crt_options_owned,o->gpu_post_deblock,o->post_deblock_options_owned,o->crt_integer_scale,o->crt_size_x,o->crt_size_y,o->crt_overscan,o->frame_pacing_mode,o->crt_v2_options_owned);
+        if(n<0 || (size_t)n>=cap-used)return 0;used+=(size_t)n;
+        n=codec_field?snprintf(text+used,cap-used,"\t%d\n",o->stream_codec):snprintf(text+used,cap-used,"\n");
         if(n<0 || (size_t)n>=cap-used)return 0;used+=(size_t)n;
     }
     n=snprintf(text+used,cap-used,"CHECKSUM %08x\n",profiles_checksum(text,used));
@@ -857,10 +923,14 @@ static bool profiles_number(const char **cursor,unsigned limit,char delimiter,un
     while(*p>='0' && *p<='9') {unsigned digit=(unsigned)(*p++-'0');if(n>limit/10 || (n==limit/10 && digit>limit%10))return false;n=n*10+digit;}
     if(*p!=delimiter)return false;*cursor=p+1;*out=n;return true;
 }
+static bool profiles_version_supported(const char *text)
+{
+    return !strncmp(text,"XENON_PROFILES ",15) && text[15]>='1' && text[15]<='9' && text[16]==' ';
+}
 static bool profiles_decode(struct user_profiles *out,const char *text,size_t bytes)
 {
-    if(!text || !bytes || bytes>=CONFIG_PROFILES_BYTES || memchr(text,0,bytes) || (strncmp(text,"XENON_PROFILES 1 ",17) && strncmp(text,"XENON_PROFILES 2 ",17) && strncmp(text,"XENON_PROFILES 3 ",17) && strncmp(text,"XENON_PROFILES 4 ",17) && strncmp(text,"XENON_PROFILES 5 ",17) && strncmp(text,"XENON_PROFILES 6 ",17) && strncmp(text,"XENON_PROFILES 7 ",17) && strncmp(text,"XENON_PROFILES 8 ",17)))return false;
-    int fields_count=text[15]>='8'?35:text[15]>='7'?29:text[15]>='6'?27:text[15]>='4'?22:text[15]=='3'?19:text[15]=='2'?16:15;
+    if(!text || !bytes || bytes>=CONFIG_PROFILES_BYTES || memchr(text,0,bytes) || !profiles_version_supported(text))return false;
+    int fields_count=text[15]>='9'?36:text[15]>='8'?35:text[15]>='7'?29:text[15]>='6'?27:text[15]>='4'?22:text[15]=='3'?19:text[15]=='2'?16:15;
     struct user_profiles p;memset(&p,0,sizeof(p));const char *line=text+17;unsigned count;
     if(!profiles_number(&line,0xffffffffu,' ',&p.generation) || !profiles_number(&line,CONFIG_USER_PROFILE_MAX,'\n',&count))return false;
     p.count=(int)count;
@@ -868,7 +938,7 @@ static bool profiles_decode(struct user_profiles *out,const char *text,size_t by
         const char *tab=strchr(line,'\t');if(!tab || tab==line || tab-line>=CONFIG_PROFILE_NAME_BYTES)return false;
         struct user_stream_profile *r=p.items+i;memcpy(r->name,line,tab-line);r->name[tab-line]=0;line=tab+1;
         struct stream_options *o=&r->options;
-        int *fields[]={&o->width,&o->height,&o->fps,&o->bitrate_kbps,&o->packet_size,&o->slice_count,&o->fast_decode,&o->renderer,&o->vsync,&o->sops,&o->local_audio,&o->image_quality,&o->adaptive_quality,&o->thread_layout,&o->decode_workers,&o->audio_mode,&o->refresh_interval_ms,&o->crt_clarity,&o->new_options_owned,&o->refresh_smoothing,&o->smoothing_strength,&o->smoothing_options_owned,&o->crt_scaling,&o->crt_aspect,&o->crt_pos_x,&o->crt_pos_y,&o->crt_options_owned,&o->gpu_post_deblock,&o->post_deblock_options_owned,&o->crt_integer_scale,&o->crt_size_x,&o->crt_size_y,&o->crt_overscan,&o->frame_pacing_mode,&o->crt_v2_options_owned};
+        int *fields[]={&o->width,&o->height,&o->fps,&o->bitrate_kbps,&o->packet_size,&o->slice_count,&o->fast_decode,&o->renderer,&o->vsync,&o->sops,&o->local_audio,&o->image_quality,&o->adaptive_quality,&o->thread_layout,&o->decode_workers,&o->audio_mode,&o->refresh_interval_ms,&o->crt_clarity,&o->new_options_owned,&o->refresh_smoothing,&o->smoothing_strength,&o->smoothing_options_owned,&o->crt_scaling,&o->crt_aspect,&o->crt_pos_x,&o->crt_pos_y,&o->crt_options_owned,&o->gpu_post_deblock,&o->post_deblock_options_owned,&o->crt_integer_scale,&o->crt_size_x,&o->crt_size_y,&o->crt_overscan,&o->frame_pacing_mode,&o->crt_v2_options_owned,&o->stream_codec};
         for(int j=0;j<fields_count;j++) {unsigned n;if(!profiles_number(&line,0x7fffffffu,j==fields_count-1?'\n':'\t',&n))return false;*fields[j]=(int)n;}
         if(text[15]>='6'){
             if(o->crt_pos_x<0 || o->crt_pos_x>40 || o->crt_pos_y<0 || o->crt_pos_y>40)return false;
@@ -893,7 +963,7 @@ bool config_profiles_load(struct user_profiles *p)
     for(int i=0;i<2;i++) {
         size_t n=0;errno=0;char *text=storage_read(names[i],&n);
         if(!text && errno!=ENOENT)unknown=true;
-        if(text && !strncmp(text,"XENON_PROFILES ",15) && strncmp(text,"XENON_PROFILES 1 ",17) && strncmp(text,"XENON_PROFILES 2 ",17) && strncmp(text,"XENON_PROFILES 3 ",17) && strncmp(text,"XENON_PROFILES 4 ",17) && strncmp(text,"XENON_PROFILES 5 ",17) && strncmp(text,"XENON_PROFILES 6 ",17) && strncmp(text,"XENON_PROFILES 7 ",17) && strncmp(text,"XENON_PROFILES 8 ",17))unknown=true;
+        if(text && !strncmp(text,"XENON_PROFILES ",15) && !profiles_version_supported(text))unknown=true;
         if(profiles_decode(&candidate,text,n) && (!found || candidate.generation>best.generation)) {best=candidate;best.slot=i;found=true;}
         free(text);
     }
@@ -941,6 +1011,7 @@ bool config_profiles_apply(const struct user_profiles *p,int index,struct config
     const struct stream_options *o=&p->items[index].options;
     c->width=o->width;c->height=o->height;c->fps=o->fps;c->bitrate_kbps=o->bitrate_kbps;
     c->packet_size=o->packet_size;c->slice_count=o->slice_count;c->fast_decode=o->fast_decode;
+    c->stream_codec=o->stream_codec;
     c->renderer=o->renderer;c->vsync=o->vsync!=0;c->sops=o->sops!=0;c->local_audio=o->local_audio!=0;
     c->image_quality=o->image_quality;c->adaptive_quality=o->adaptive_quality;
     c->thread_layout=o->thread_layout;c->decode_workers=o->decode_workers;c->audio_mode=o->audio_mode;if(o->new_options_owned){c->refresh_interval_ms=o->refresh_interval_ms;c->crt_clarity=o->crt_clarity!=0;}if(o->smoothing_options_owned){c->refresh_smoothing=o->refresh_smoothing;c->smoothing_strength=o->smoothing_strength;}
@@ -1003,7 +1074,8 @@ void config_select_factory(struct config *c,int preset)
 bool config_cycle_profile(const struct user_profiles *p,struct config *c,int direction)
 {
     int choices[CONFIG_PROFILE_COUNT+CONFIG_USER_PROFILE_MAX],count=0;
-    count=config_visible_factory_profiles(choices,CONFIG_PROFILE_COUNT);
+    int visible=config_visible_factory_profiles(choices,CONFIG_PROFILE_COUNT);
+    for(int i=0;i<visible;i++)if(config_profile_is_primary(choices[i]))choices[count++]=choices[i];
     if(p && !p->read_only && p->count>=0 && p->count<=CONFIG_USER_PROFILE_MAX)
         for(int i=0;i<p->count;i++)if(profile_entry_valid(p,i))choices[count++]=CONFIG_PROFILE_COUNT+i;
     int factory=config_match_factory(c);

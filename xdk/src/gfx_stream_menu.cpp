@@ -9,6 +9,7 @@
 #include "../../src/ui/smart_keyboard_remote.h"
 #include "../../src/ui/font.h"
 #include "../../src/ui/canvas.h"
+#include "../../src/ui/components.h"
 #include "../../src/platform.h"
 #include "../../src/performance.h"
 #include <stdio.h>
@@ -85,35 +86,67 @@ struct panel_prompt {
 };
 
 static const int PROMPT_ICON_SIZE=24,PROMPT_SEPARATOR_WIDTH=12;
+/* 14 px: on a 480-line output the panel is scaled by 2/3, and 12 px labels
+ * fell to 8 physical pixels. */
+static const float PROMPT_TEXT=14.0f;
 
+/* Glyph width at the atlas aspect (shoulders are wider than face buttons). */
+static int prompt_icon_width(const char *button)
+{
+    int aw=ui_button_atlas_width(button);
+    if(aw>0)return PROMPT_ICON_SIZE*aw/32;
+    return font_text_width(FONT_BOLD,12,ui_translate(button))+8;
+}
 static int prompt_button(canvas_t *c,const char *button,int x,int baseline)
 {
-    const int size=PROMPT_ICON_SIZE;
-    if(!ui_button(c,button,x,baseline-17,size,size))
-        font_draw_fit(c,FONT_BOLD,12,x,baseline,size,C_TEXT,button);
-    return x+size;
+    const int w=prompt_icon_width(button);
+    if(!ui_button(c,button,x,baseline-17,w,PROMPT_ICON_SIZE)){
+        cv_rrect(c,(float)x,(float)(baseline-16),(float)w,20.0f,4,0xFF303A42);
+        font_draw_fit(c,FONT_BOLD,12,x+4,baseline-1,w-8,C_TEXT,ui_translate(button));
+    }
+    return x+w;
 }
-
-static void panel_footer(stream_panel *p,int w,int h,const panel_prompt *prompts,int count)
+static int prompt_keys_width(const panel_prompt &prompt)
+{
+    return prompt_icon_width(prompt.button)+(prompt.alternate?PROMPT_SEPARATOR_WIDTH+prompt_icon_width(prompt.alternate):0);
+}
+/* Measured prompt row shared by every overlay panel. Optional prompts drop
+ * from the end; confirm / close / back / cancel always stay readable. */
+static void prompt_row(stream_panel *p,int x,int baseline,int max_w,const panel_prompt *prompts,int count,uint32_t color)
 {
     canvas_t *c=&p->canvas;
-    const int baseline=h-15,right=w-22;
-    int x=22;
-    cv_fill(c,18,h-40,w-36,1,C_DIV);
+    int widths[DS_HINT_MAX],gap,total,label_max=0,kept=0,keys=0;
+    bool essential[DS_HINT_MAX],keep[DS_HINT_MAX];
+    if(count>DS_HINT_MAX)count=DS_HINT_MAX;
     for(int i=0;i<count;i++){
+        widths[i]=prompt_keys_width(prompts[i])+5+font_text_width(FONT_REGULAR,PROMPT_TEXT,ui_translate(prompts[i].action));
+        essential[i]=ds_hint_essential(prompts[i].button,prompts[i].action);
+    }
+    total=ds_hint_fit(widths,essential,count,max_w,16,8,keep,&gap);
+    if(total>max_w){
+        for(int i=0;i<count;i++)if(keep[i]){kept++;keys+=prompt_keys_width(prompts[i])+5;}
+        label_max=kept?(max_w-keys-gap*(kept-1))/kept:0;
+        if(label_max<24)label_max=24;
+    }
+    for(int i=0;i<count;i++){
+        if(!keep[i])continue;
         const panel_prompt &prompt=prompts[i];
         const char *action=ui_translate(prompt.action);
-        const int width=font_text_width(FONT_REGULAR,12,action);
-        const int icon_width=PROMPT_ICON_SIZE+(prompt.alternate?PROMPT_SEPARATOR_WIDTH+PROMPT_ICON_SIZE:0);
-        if(x+icon_width+5+width>right)break;
+        int width=font_text_width(FONT_REGULAR,PROMPT_TEXT,action);
+        if(label_max && width>label_max)width=label_max;
         x=prompt_button(c,prompt.button,x,baseline);
         if(prompt.alternate){
-            font_draw(c,FONT_REGULAR,12,x+3,baseline,C_SUB,"/");
+            font_draw(c,FONT_REGULAR,PROMPT_TEXT,x+3,baseline,C_SUB,"/");
             x=prompt_button(c,prompt.alternate,x+PROMPT_SEPARATOR_WIDTH,baseline);
         }
-        font_draw(c,FONT_REGULAR,12,x+5,baseline,C_SUB,action);
-        x+=5+width+16;
+        font_draw_fit(c,FONT_REGULAR,PROMPT_TEXT,x+5,baseline,width,color,action);
+        x+=5+width+gap;
     }
+}
+static void panel_footer(stream_panel *p,int w,int h,const panel_prompt *prompts,int count)
+{
+    cv_fill(&p->canvas,18,h-40,w-36,1,C_DIV);
+    prompt_row(p,22,h-15,w-44,prompts,count,C_SUB);
 }
 
 static void panel_header(stream_panel *p,int w,const char *title,const char *hint)
@@ -240,7 +273,7 @@ static void main_page(stream_panel *p,int w,int h,unsigned state,int refresh)
 static void confirm_page(stream_panel *p,int w,int h)
 {
     canvas_t *c=&p->canvas;
-    panel_header(p,w,"Close Host App?","B Back");
+    panel_header(p,w,"Close Host App?",NULL);
     cv_rrect(c,16,66,(float)(w-32),178,8,C_CARD);
     cv_fill(c,16,74,3,162,C_DANGER);
     ink(p,FONT_BOLD,17,32,102,w-64,C_DANGER,"Close Host App & Disconnect");
@@ -259,7 +292,7 @@ static void desktop_page(stream_panel *p,int w,int h,unsigned state)
     canvas_t *c=&p->canvas;
     uint32_t accent=ui_theme_accent();
     uint32_t focus=(accent==0xFF72C840)?0xFF223D30:cv_mix(C_PANEL,accent,52);
-    panel_header(p,w,"Desktop Actions","B Back");
+    panel_header(p,w,"Desktop Actions",NULL);
     unsigned selected=(state>>QUICK_ROW_SHIFT)&QUICK_ROW_MASK;
     int row_h=(w>400)?44:46,top=56;
     for(int row=0;row<7;row++){
@@ -294,16 +327,17 @@ static bool smart_kb_overlay_draw(D3DDevice *d)
         canvas_t *c=&p->canvas;uint32_t accent=ui_theme_accent();
         cv_fill(c,0,0,w,h,C_BG);
         cv_fill(c,12,0,w-24,3,accent);
-        static const char *lang_tags[]={"EN","PT-BR","ES"};
+        const char *lang_tag=rs.sk.lang_tag?rs.sk.lang_tag:"EN";
         const char *page_tag=rs.sk.dual_stick?"Dual-Stick"
                             :rs.sk.page==SK_PAGE_SYMBOLS?"123 / #"
                             :rs.sk.page==SK_PAGE_ACCENTS?"Accents"
+                            :rs.sk.page==SK_PAGE_CYRILLIC?"\xd0\x99\xd0\xa6\xd0\xa3\xd0\x9a\xd0\x95\xd0\x9d"
                             :rs.sk.shift?"SHIFT":"QWERTY";
         const char *grid_tag=full_pc?"Full PC":"Compact 3x10";
         char hdr[128];
         snprintf(hdr,sizeof(hdr),"%s  |  %s  |  %s  |  %s",
-                 rs.send_mode==SK_SEND_DIRECT?"Direct":"Compose",
-                 grid_tag,page_tag,lang_tags[rs.sk.lang%SK_LANG_COUNT]);
+                 ui_translate(rs.send_mode==SK_SEND_DIRECT?"Direct":"Compose"),
+                 ui_translate(grid_tag),ui_translate(page_tag),lang_tag); /* parts are catalog keys */
         ink(p,FONT_BOLD,16,16,23,210,C_TEXT,"Virtual Keyboard");
         int hw=font_text_width(FONT_REGULAR,13,hdr);
         int max_hw=w-246;
@@ -373,13 +407,15 @@ static bool smart_kb_overlay_draw(D3DDevice *d)
             }
             grid_bottom=gy+SK_FULL_ROWS*(kh+gap);
         } else {
-            int gap=6,kh=52,cols=SK_COMPACT_COLS,rows=SK_COMPACT_ROWS;
+            int gap=6,kh=52,cols=sk_compact_cols(rs.sk.page),rows=SK_COMPACT_ROWS;
             float inner_w=(float)(w-28);
             float kw=(inner_w-(float)(gap*(cols-1)))/(float)cols;
             for(int r=0;r<rows;r++){
                 int ky=gy+r*(kh+gap);
-                for(int col=0;col<cols;col++){
-                    int kx=(int)(14.0f+(float)col*(kw+(float)gap)),cell_w=(int)(kw+0.5f);
+                int row_cols=sk_compact_row_cols(rs.sk.page,r);
+                float row_off=(float)(cols-row_cols)*(kw+(float)gap)*0.5f; /* ЙЦУКЕН rows stagger */
+                for(int col=0;col<row_cols;col++){
+                    int kx=(int)(14.0f+row_off+(float)col*(kw+(float)gap)),cell_w=(int)(kw+0.5f);
                     bool lon=!rs.toolbar_focused && rs.sk.zone==SK_ZONE_KEYS && rs.sk.row==r && rs.sk.col==col;
                     bool ron=rs.sk.dual_stick && rs.sk.right_row==r && rs.sk.right_col==col;
                     const char *lbl=sk_compact_key_label(rs.sk.page,rs.sk.shift,r,col);
@@ -392,7 +428,7 @@ static bool smart_kb_overlay_draw(D3DDevice *d)
                 }
             }
             if(rs.sk.dual_stick){
-                int mid_x=(int)(14.0f+5.0f*kw+4.5f*(float)gap);
+                int mid_x=(int)(14.0f+inner_w*0.5f);
                 cv_fill(c,mid_x,gy+4,2,rows*kh+(rows-1)*gap-8,accent);
             }
             grid_bottom=gy+rows*(kh+gap);
@@ -408,11 +444,20 @@ static bool smart_kb_overlay_draw(D3DDevice *d)
                 ink(p,FONT_BOLD,12,bx+6,ty+20,bw-12,on?C_TEXT:C_SUB,lbl);
             }
         }
-        const char *footer_msg=rs.send_failed?"Text could not be sent. Try Compose or Direct mode."
-            :rs.sk.win_on?"Win latched: press a key (e.g. D/R/Tab) or press Win again for Start Menu"
-            :rs.sk.dual_stick?"L/R Stick Aim  LT/RT Type  X Bksp  Y Space  Back Direct/Compose  L3 Layout  R3 Single  Start Done  B Close"
-            :"A Type  X Bksp  Y Space  LT Shift  RT Page  Back Direct/Compose  L3 Layout  R3 Dual-Stick  Start Done  B Close";
-        ink(p,FONT_REGULAR,12,14,h-10,w-28,rs.send_failed?C_DANGER:rs.sk.win_on?accent:C_SUB,footer_msg);
+        if(rs.send_failed || rs.sk.win_on){
+            const char *footer_msg=rs.send_failed?(rs.send_mode==SK_SEND_COMPOSE?"Text not sent and kept. Start tries again; B cancels."
+                                                                                :"Text could not be sent. Try Compose or Direct mode.")
+                :"Win latched: press a key (e.g. D/R/Tab) or press Win again for Start Menu";
+            ink(p,FONT_REGULAR,13,14,h-10,w-28,rs.send_failed?C_DANGER:accent,footer_msg);
+        } else {
+            /* Most important first: optional prompts drop from the end. */
+            static const panel_prompt single[]={{"A","Type"},{"Start","Done"},{"B","Close"},{"X","Delete"},{"Y","Space"},
+                {"LT","Shift"},{"RT","Page"},{"Back","Direct / Compose"},{"L3","Layout"},{"R3","Dual stick"}};
+            static const panel_prompt dual[]={{"LT","Type","RT"},{"Start","Done"},{"B","Close"},{"X","Delete"},{"Y","Space"},
+                {"L3","Layout"},{"R3","Single stick"},{"Back","Direct / Compose"}};
+            if(rs.sk.dual_stick)prompt_row(p,14,h-10,w-28,dual,(int)(sizeof(dual)/sizeof(dual[0])),C_SUB);
+            else prompt_row(p,14,h-10,w-28,single,(int)(sizeof(single)/sizeof(single[0])),C_SUB);
+        }
         if(gfx_upload(p->texture,p->canvas.px,w*4,w*4,h)){p->previous=rev;p->ready=true;}
         else {if(swapped)swap_panel(p);if(!p->ready){p->failed=true;input_desktop_ui_unavailable();}}
     }
@@ -448,8 +493,11 @@ static void desktop_draw(D3DDevice *d,unsigned state)
             const char *label=view==DESK_KEYBOARD?desktop_key_label((state>>8)&3,(state&(1<<10))!=0,i):desktop_tool_label(view,i);
             ink(p,FONT_BOLD,view==DESK_KEYBOARD?14.0f:17.0f,x+5,y+cell_h/2+5,cell_w-14,C_TEXT,label);
         }
-        ink(p,FONT_REGULAR,13,18,267,w-36,C_SUB,view==DESK_KEYBOARD?"A Type   X Bksp   Y Space   LB Caps   RB Page   Start Enter   B Close":"A Select     B Back     D-Pad Navigate");
-        ink(p,FONT_REGULAR,12,18,289,w-36,C_SUB,state&(1<<12)?"Text could not be queued. Try again or use Windows keyboard.":view==DESK_KEYBOARD?"Characters are sent immediately. Enter finishes. Caps changes letter case.":"Y Keyboard     R3 Actions     Back + R3 Desktop On / Off");
+        {static const panel_prompt keyboard[]={{"A","Type"},{"Start","Enter"},{"B","Close"},{"X","Delete"},{"Y","Space"},{"LB","Caps"},{"RB","Page"}};
+         static const panel_prompt tools[]={{"A","Select"},{"B","Back"},{"Y","Keyboard"},{"R3","Actions"},{"D-Pad","Navigate"}};
+         if(view==DESK_KEYBOARD)prompt_row(p,18,270,w-36,keyboard,(int)(sizeof(keyboard)/sizeof(keyboard[0])),C_SUB);
+         else prompt_row(p,18,270,w-36,tools,(int)(sizeof(tools)/sizeof(tools[0])),C_SUB);}
+        ink(p,FONT_REGULAR,13,18,291,w-36,C_SUB,state&(1<<12)?"Text could not be queued. Try again or use Windows keyboard.":view==DESK_KEYBOARD?"Characters are sent immediately. Enter finishes. Caps changes letter case.":"Back + R3: Desktop on / off");
         if(gfx_upload(p->texture,p->canvas.px,w*4,w*4,h)){p->previous=state;p->ready=true;}
         else {if(swapped)swap_panel(p);if(!p->ready){p->failed=true;input_desktop_ui_unavailable();}}
     }

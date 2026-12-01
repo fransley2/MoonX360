@@ -47,12 +47,12 @@ static void name(const char *page,int selected) {
 }
 int main(void) {
     const int sizes[][2]={{640,480},{1280,720}};
-    const char *values[]={"1280x720","30 FPS","12 Mbps","On","GPU","On","On","Off","Run test","Standard","LB+RB+L3+R3","L 0-100% | R 0-100%","Off","1024 bytes","Off","Off","View logs","Auto","12 Mbps","Auto Quality","On","12 sessions","View analysis","On","View usage","Automatic (current)","View metrics","Manual","1280x720 / 60 Hz","Auto","16:9","Portuguese (Brazil)","Balanced","4","Confirm...","Confirm...","Manage","Stereo","Back + R3","Save","5 s","View last session","Off","5% / edge","Off","Confirm...","Confirm...","Off","Low","FFmpeg (Stable)","Auto","4:3","Open","480i","Reset","Off","On (Start + LB, 350 ms)","CRT Standard 480","Off","Baseline (Default)"};
+    const char *values[]={"1280x720","30 FPS","12 Mbps","On","GPU","On","On","Off","Run test","Standard","LB+RB+L3+R3","L 0-100% | R 0-100%","Off","1024 bytes","Off","Off","View logs","Auto","12 Mbps","Auto Quality","On","12 sessions","View analysis","On","View usage","Automatic (current)","View metrics","Manual","1280x720 / 60 Hz","Auto","16:9","Portuguese (Brazil)","Balanced","4","Confirm...","Confirm...","Manage","Stereo","Back + R3","Save","5 s","View last session","Off","5% / edge","Off","Confirm...","Confirm...","Off","Low","FFmpeg (Stable)","Auto","4:3","Open","480i","Reset","Off","On (Start + LB, 350 ms)","CRT Standard 480","Off","Baseline (Default)","Auto","Off","Optimized"};
     static_assert(sizeof(values)/sizeof(values[0])==SET_COUNT,"Preview needs every setting value");
     for(int size=0;size<2;size++)for(language=0;language<CONFIG_LANGUAGE_COUNT;language++) {
         width=sizes[size][0];height=sizes[size][1];assert(ui_init(width,height));ui_draw_enable(true);ui_set_language(language);
         config_defaults(&cfg);config_apply_preset(&cfg,CONFIG_PROFILE_STANDARD);
-        values[SET_LANGUAGE]=language==0?"English":language==1?"Spanish":"Portuguese (Brazil)";
+        values[SET_LANGUAGE]=language==0?ui_translate("Auto (Xbox language)"):ui_language_native_name(language);
         for(int page=0;page<MENU_COUNT;page++) {
             ui_setting rows[SET_COUNT];int kinds[SET_COUNT],n=0;
             for(int i=0;i<SETTINGS_ENTRY_COUNT;i++) {

@@ -1,0 +1,30 @@
+--- a/libavcodec/h264.h
++++ b/libavcodec/h264.h
+@@ -59,5 +59,5 @@
+  * must be a power of 2
+  */
+-#define MAX_SLICES 16
++#define MAX_SLICES 32
+ 
+ #ifdef ALLOW_INTERLACE
+--- a/libavcodec/h264.c
++++ b/libavcodec/h264.c
+@@ -1166,4 +1166,8 @@
+ static int slice_capacity(const H264Context *h)
+ {
++    /* Isolated H.264 replay: pair the larger contexts with the slice request. */
++    if (h->avctx->active_thread_type == FF_THREAD_SLICE && h->avctx->slices == 24 &&
++        (h->avctx->thread_count == 4 || h->avctx->thread_count == 6))
++        return 24;
+     if (h->avctx->active_thread_type == FF_THREAD_SLICE && h->avctx->thread_count == 4)
+         return 16;
+--- a/libavcodec/xb_thread.c
++++ b/libavcodec/xb_thread.c
+@@ -363,4 +363,7 @@
+             static const int mpeg2_hw[6]={2,3,4,5,0,1};
+             XSetThreadProcessor(hThread,mpeg2_hw[i]);
++        } else if (avctx->codec_id==AV_CODEC_ID_H264 && avctx->slices==24 && thread_count==6) {
++            static const int h264_replay_hw[6]={2,3,4,5,0,1};
++            XSetThreadProcessor(hThread,h264_replay_hw[i]);
+         } else {
+             XSetThreadProcessor(hThread, hw_thread(i));

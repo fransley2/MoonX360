@@ -46,6 +46,9 @@ struct video_options {
     char host_name[64]; /* selected host label, copied before connection */
     uint32_t connection_started_ms; /* cold trace origin, before host launch */
     int decoder_backend; /* enum video_decoder; frozen before connection setup */
+    int mpeg2_vmx, mpeg2_threads, mpeg2_jobs;
+    int h264_cpu_opt; /* 0 Legacy, 1 Optimized, 2 Experimental */
+    bool shared_video_frames;
 };
 
 const char *video_renderer_name(int renderer);

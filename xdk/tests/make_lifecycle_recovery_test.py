@@ -15,10 +15,10 @@ for marker,path,sigs in [
  ('LAUNCH','src/gamestream.c',['static char *xml_get_from(', 'static char *xml_get(', 'bool gs_launch('])]:
  code=''.join(fn(path,s) for s in sigs)
  fixture=fixture.replace('/* '+marker+' */',code)
-# Full pairing depends on crypto. Check the already-paired path cannot enter the
-# unpair-on-failure cleanup and failed cleanup retains the original error.
+# Check the already-paired shortcut and keep failure cleanup free of host commands.
 s=(root/'src/gamestream.c').read_text();pair=s[s.index('bool gs_pair('):s.index('bool gs_unpair(')]
 a=pair.index('if (srv->paired)');b=pair.index('/* 1.',a)
 assert 'return true;' in pair[a:b] and 'goto out' not in pair[a:b]
-assert 'memcpy(last_error,failure,sizeof(last_error))' in pair
+assert 'gs_unpair(' not in pair
+assert pair.index('memcmp(resp_dec,hash,hash_len)') < pair.index('clientpairingsecret=')
 Path(sys.argv[1]).write_text(fixture)

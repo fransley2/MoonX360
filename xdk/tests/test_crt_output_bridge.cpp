@@ -124,9 +124,9 @@ static void test_crt_viewport_geometry(void) {
 static void test_consolidated_profiles_and_v6_persistence(void) {
     int visible[CONFIG_PROFILE_COUNT];
     int vcount = config_visible_factory_profiles(visible, CONFIG_PROFILE_COUNT);
-    assert(vcount == 8);
+    assert(vcount == 10 && visible[9] == CONFIG_PROFILE_MPEG2_1080);
     assert(visible[0] == CONFIG_PROFILE_SMOOTH && visible[1] == CONFIG_PROFILE_PERFORMANCE);
-    assert(visible[6] == CONFIG_PROFILE_CRT_DISPLAY && visible[7] == CONFIG_PROFILE_CRT_RETRO_240P);
+    assert(visible[7] == CONFIG_PROFILE_CRT_DISPLAY && visible[8] == CONFIG_PROFILE_CRT_RETRO_240P);
     for (int i = 0; i < vcount; i++) assert(!config_profile_is_legacy(visible[i]));
     assert(config_profile_is_legacy(CONFIG_PROFILE_LOW_LATENCY) && !config_profile_is_visible(CONFIG_PROFILE_LOW_LATENCY) && !config_is_crt_factory(CONFIG_PROFILE_LOW_LATENCY));
     for (int id = CONFIG_PROFILE_CRT; id <= CONFIG_PROFILE_CRT_QUALITY; id++) {

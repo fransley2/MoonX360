@@ -27,6 +27,8 @@ static bool TryEnterCriticalSection(int*){if(locked)return false;locked=true;ret
 static void LeaveCriticalSection(int*){assert(locked&&!owned);locked=false;}
 static bool gfx_system_ui_active(){return guide;}
 static bool video_xdk_is_streaming(){return streaming;}
+static volatile long system_ui_overwrote;
+static long InterlockedExchange(volatile long *p,long n){long old=*p;*p=n;return old;}
 /* GUIDE */
 static void test(){
     for(int i=0;i<100;i++) {
@@ -35,7 +37,9 @@ static void test(){
         assert(gfx_begin()==dev);gfx_end();assert(guide);
     }
     assert(presents==100&&clears==100);
-    guide=false;system_ui_present(false);assert(presents==100&&!locked);
+    // Each Guide present replaced the menu frame: the menu must repaint after close.
+    assert(system_ui_overwrote==1);system_ui_overwrote=0;
+    guide=false;system_ui_present(false);assert(presents==100&&!locked&&!system_ui_overwrote);
     guide=true;streaming=true;system_ui_present(true);assert(presents==100&&!locked);
     system_ui_present(false);assert(presents==101&&!locked); // stream renderer heartbeat
     streaming=false;system_ui_present(true);assert(presents==102&&!locked); // idle fallback
@@ -139,12 +143,12 @@ namespace launch_test {
 #define UNIQUE_ID "test-client"
 struct http_response {char *body;};
 static gs_error_code last_error_kind;static void plat_log(const char*){}
-struct gs_server {gs_host_metadata metadata;char uuid[80];int current_game;bool launch_resumed,is_nvidia;char *rtsp_session_url;SERVER_INFORMATION info;};
+struct gs_server {gs_host_metadata metadata;char uuid[80];int current_game;bool launch_resumed,is_nvidia,paired;char *rtsp_session_url;SERVER_INFORMATION info;};
 static char last_error[256],endpoint[1024];
 static int actual_game,requests;
 static bool info_ok=true,reject;
 static void set_error(const char *fmt,const char *arg){snprintf(last_error,sizeof(last_error),fmt,arg?arg:"");}
-static bool load_serverinfo(gs_server *s,bool secure){assert(secure);s->current_game=actual_game;return info_ok;}
+static bool load_serverinfo(gs_server *s,bool secure){assert(secure);s->current_game=actual_game;s->paired=true;return info_ok;}
 static void crypto_random(void *p,size_t n){memset(p,1,n);}
 static void bytes_to_hex(const unsigned char*,char *out,size_t n){memset(out,'1',n*2);out[n*2]=0;}
 static void make_uuid(char out[37]){memset(out,'a',36);out[36]=0;}

@@ -15,13 +15,15 @@
 #define GLYPH_H 512
 #define GLYPH_MAX 2048
 #define GLYPH_HASH_SIZE 4096
-#define IMAGE_MAX 17 /* twelve covers, two transition backgrounds, custom image, button atlas and brand icon */
+#define IMAGE_MAX 19 /* twelve covers, two transition backgrounds, custom image, button atlas, brand icon, Host Hub contour + glow */
 struct ui_vertex {float x,y,u,v;DWORD color;};
 struct glyph_slot {const void *key;int x,y,w,h;};
 struct image_slot {const void *key;DWORD generation;int w,h;D3DTexture *texture;unsigned stamp;};
 static D3DVertexDeclaration *ui_decl;
 static D3DVertexShader *ui_vs;
 static D3DPixelShader *ui_texture_ps,*ui_shape_ps,*ui_solid_ps,*launch_ps;
+static D3DPixelShader *backdrop_ps; /* optional: a compile failure keeps the gradient */
+static bool backdrop_tried;
 static D3DTexture *glyph_texture;
 static uint32_t *glyph_pixels;
 static glyph_slot glyphs[GLYPH_MAX];
@@ -52,6 +54,34 @@ static const char ui_shader[]=
     "sampler words:register(s1);sampler scene:register(s2);sampler previous:register(s3);"
     "float4 rect:register(c3);float4 phase:register(c4);float4 flags:register(c5);"
     "float4 detail:register(c6);float4 text_layout:register(c7);float4 layout:register(c8);"
+    "float4 bd_res:register(c9);float4 bd_acc:register(c10);float4 bd_sec:register(c11);"
+    "float4 bd_top:register(c12);float4 bd_base:register(c13);float4 bd_glow:register(c14);float4 bd_misc:register(c15);"
+    "float bd_tri(float x){float f=abs(frac(x)-.5)*4-1;return f*(1.5-.5*f*f);}"
+    "float bd_soft(float d,float w){float k=saturate(1-abs(d)/w);return k*k*(3-2*k);}"
+    "float4 backdrop(S p):COLOR{"
+    " float2 uv=p.uv;float t=bd_res.z;float k=bd_misc.x;"
+    " float3 c=lerp(bd_top.rgb,bd_base.rgb,uv.y);"
+    " float3 a=bd_acc.rgb*k,b=bd_sec.rgb*k;"
+    " if(bd_res.w<1.5){"
+    "  float y1=.44+.10*bd_tri(uv.x*.52+t*.031)+.045*bd_tri(uv.x*1.07-t*.019);"
+    "  float y2=.28+.07*bd_tri(uv.x*.40-t*.024);"
+    "  float y3=.62+.06*bd_tri(uv.x*.73+t*.016);"
+    "  c+=a*(.22*bd_soft(uv.y-y1,.30)+.11*bd_soft(uv.y-y3,.25))+b*.13*bd_soft(uv.y-y2,.26);"
+    " }else if(bd_res.w<2.5){"
+    "  float y1=.24+.07*bd_tri(uv.x*.61+t*.027)+.03*bd_tri(uv.x*1.9-t*.041);"
+    "  float y2=.34+.06*bd_tri(uv.x*.47-t*.022)+.02*bd_tri(uv.x*2.3+t*.035);"
+    "  float s1=bd_soft(uv.y-y1,.11),s2=bd_soft(uv.y-y2,.15);"
+    "  float veil=saturate(1-(uv.y-y1)*2.2)*step(y1,uv.y)*.10;"
+    "  c+=a*(.42*s1+veil*.6)+b*.24*s2;"
+    " }else{"
+    "  float y1=.40+.12*bd_tri(uv.x*.30+uv.y*.20+t*.012);"
+    "  float y2=.70+.10*bd_tri(uv.x*.26-t*.010);"
+    "  c+=a*.16*bd_soft(uv.y-y1,.55)+b*.10*bd_soft(uv.y-y2,.45);"
+    " }"
+    " if(bd_glow.z>0){float2 gd=(uv*bd_res.xy-bd_glow.xy)/bd_glow.z;float g=saturate(1-dot(gd,gd)*.22);c+=a*g*g*g*.16;}"
+    " c+=(frac(dot(uv*bd_res.xy,float2(.0637,.1051)))-.5)*.005;"
+    " return float4(c,1);"
+    "}"
     "float4 opening(S p):COLOR {"
     " float2 xy=p.uv*float2(layout.x,720);"
     " float3 top_c=float3(12,17,22)/255,bot_c=float3(6,9,12)/255;"
@@ -133,6 +163,11 @@ static bool initialize(D3DDevice *d) {
     if(!ui_shape_ps){code=compile_ui("shape","ps_3_0");if(!code)return false;HRESULT hr=d->CreatePixelShader((DWORD*)code->GetBufferPointer(),&ui_shape_ps);code->Release();if(FAILED(hr))return false;}
     if(!ui_solid_ps){code=compile_ui("solid_ui","ps_3_0");if(!code)return false;HRESULT hr=d->CreatePixelShader((DWORD*)code->GetBufferPointer(),&ui_solid_ps);code->Release();if(FAILED(hr))return false;}
     if(!launch_ps){code=compile_ui("opening","ps_3_0");if(!code)return false;HRESULT hr=d->CreatePixelShader((DWORD*)code->GetBufferPointer(),&launch_ps);code->Release();if(FAILED(hr))return false;}
+    if(!backdrop_tried){
+        backdrop_tried=true;code=compile_ui("backdrop","ps_3_0");
+        if(code){if(FAILED(d->CreatePixelShader((DWORD*)code->GetBufferPointer(),&backdrop_ps)))backdrop_ps=NULL;code->Release();}
+        plat_log(backdrop_ps?"[UI] shader backgrounds ready\n":"[UI] shader backgrounds unavailable; gradient fallback\n");
+    }
     return true;
 }
 static unsigned glyph_bucket(const void *key) {
@@ -313,8 +348,8 @@ bool gfx_ui_draw(D3DDevice *d) {
             while(j<count && n<256 && list[j].kind==UI_IMAGE && !memcmp(list[j].clip,c->clip,sizeof(c->clip))) {
                 const ui_draw_command *t=list+j;image_slot *ts=cached_image(t);
                 if(!ts || ts->texture!=s->texture)break;
-                quad(batch+n*6,t->x,t->y,t->w,t->h,(float)t->sx/t->iw,(float)t->sy/t->ih,
-                    (float)(t->sx+t->sw)/t->iw,(float)(t->sy+t->sh)/t->ih,t->color,p);n++;j++;
+                quad(batch+n*6,t->x,t->y,t->w,t->h,(t->sx+t->x2)/t->iw,(t->sy+t->y2)/t->ih,
+                    (t->sx+t->x2+t->sw)/t->iw,(t->sy+t->y2+t->sh)/t->ih,t->color,p);n++;j++;
             }
             if(n){
                 if(bound_tex!=s->texture){d->SetTexture(0,s->texture);bound_tex=s->texture;state_changes++;}
@@ -323,6 +358,24 @@ bool gfx_ui_draw(D3DDevice *d) {
                 draw_calls++;batched_cmds+=n;
             }
             i=j-1;
+        } else if(c->kind==UI_BACKDROP) {
+            quad(batch,c->x,c->y,c->w,c->h,0,0,1,1,0xffffffff,p);
+            float res[4]={c->w,c->h,c->t,c->r},acc[4],sec[4],top[4],base[4];
+            float glow[4]={c->x2-c->x,c->y2-c->y,c->glow_r,0},misc[4]={c->intensity,0,0,0};
+            color_f(c->color,acc);color_f(c->bottom,sec);color_f(c->top,top);color_f(c->base,base);
+            if(bound_tex!=NULL){d->SetTexture(0,NULL);bound_tex=NULL;state_changes++;}
+            if(backdrop_ps){
+                if(bound_ps!=backdrop_ps){d->SetPixelShader(backdrop_ps);bound_ps=backdrop_ps;state_changes++;}
+                d->SetPixelShaderConstantF(9,res,1);d->SetPixelShaderConstantF(10,acc,1);d->SetPixelShaderConstantF(11,sec,1);
+                d->SetPixelShaderConstantF(12,top,1);d->SetPixelShaderConstantF(13,base,1);
+                d->SetPixelShaderConstantF(14,glow,1);d->SetPixelShaderConstantF(15,misc,1);
+            } else {
+                float box[4]={c->w,c->h,0,0};
+                if(bound_ps!=ui_shape_ps){d->SetPixelShader(ui_shape_ps);bound_ps=ui_shape_ps;state_changes++;}
+                d->SetPixelShaderConstantF(0,box,1);d->SetPixelShaderConstantF(1,top,1);d->SetPixelShaderConstantF(2,base,1);
+            }
+            d->DrawPrimitiveUP(D3DPT_TRIANGLELIST,2,batch,sizeof(ui_vertex));
+            draw_calls++;batched_cmds++;
         } else if(is_solid_batchable(c)) {
             unsigned verts=0,cmds=0;int j=i;
             while(j<count && verts+6<=6*256 && is_solid_batchable(list+j) && !memcmp(list[j].clip,c->clip,sizeof(c->clip))) {

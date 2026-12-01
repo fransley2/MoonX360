@@ -41,7 +41,7 @@ static const int resolutions[][2]={{640,480},{854,480},{1280,720},{1920,1080}};
 static std::deque<int> keys;
 static std::set<std::string> pages,options;
 static bool allow_write=true;static unsigned messages,restarts;
-static unsigned saves,hosts_calls;static int selected_language=-1;
+static unsigned saves,hosts_calls,diagnosis_calls;static int selected_language=-1;
 static int input_menu_pressed(){assert(!keys.empty());int key=keys.front();keys.pop_front();return key;}
 static void plat_sleep_ms(unsigned){}
 static void plat_log(const char*){}
@@ -51,6 +51,7 @@ struct Draw {std::string title,label,path;int selection,page,category;std::strin
 static std::deque<Draw> draws;
 static bool profile_editor_active,profile_editor_save;
 static bool server_ok=true;
+static void connection_diagnosis_menu(){diagnosis_calls++;}
 static bool host_details(){hosts_calls++;return false;}
 static bool recover_host_ui(){return true;}
 static void refresh_server(){hosts_calls++;}
@@ -110,10 +111,26 @@ static int plat_resolve_ui_layout(int layout){
     return (crt_output_status_stub==1 || cfg.display_mode==4)?UI_LAYOUT_4_3:UI_LAYOUT_16_9;
 }
 void ui_set_language(int language){selected_language=language;}
+/* Simulates XGetLanguage(); queried only when the preference is Auto. */
+static int console_language_stub=UI_XC_LANGUAGE_GERMAN;static unsigned console_language_queries;
+static int plat_console_language(){console_language_queries++;return console_language_stub;}
+static int apply_ui_language(void)
+{
+    int console_language=cfg.language==CONFIG_LANGUAGE_AUTO?plat_console_language():UI_XC_LANGUAGE_UNAVAILABLE;
+    int effective=ui_language_resolve(cfg.language,console_language);
+    ui_set_language(effective);
+    return effective;
+}
 static unsigned wallpaper_calls;
 static void choose_wallpaper(){wallpaper_calls++;}
 void ui_set_appearance(int,int){}
 void ui_set_motion(bool){}
+void ui_set_effects(bool){}
+void ui_set_theme(int){}
+static bool merged_hosts;
+void ui_set_merged_hosts(bool merged){merged_hosts=merged;}
+void ui_set_backdrop(int){}
+void ui_set_library_layout(int){}
 void ui_set_stream_hud(int,int){}
 static bool plat_restart_available(){return true;}
 static bool plat_restart_app(){restarts++;return false;}
@@ -129,7 +146,7 @@ static void down(int n){while(n-->0)keys.push_back(DOWN_FLAG);}
 static void open_category(int c){down(c);keys.push_back(A_FLAG);}
 static void back(int n){while(n-->0)keys.push_back(B_FLAG);}
 int main(){
-    config_defaults(&cfg);config_apply_preset(&cfg,CONFIG_PROFILE_STANDARD);
+    config_defaults(&cfg);cfg.home_layout=CONFIG_HOME_DASHBOARD;config_apply_preset(&cfg,CONFIG_PROFILE_STANDARD);
     config original=cfg;begin();keys={B_FLAG};finish();assert(!memcmp(&cfg,&original,sizeof(cfg)));
     assert(draws.front().title=="Settings");
     const int destinations[]={MENU_PCS,MENU_CONTROLS,MENU_APPEARANCE_SCREEN,MENU_ADVANCED,MENU_SYSTEM,MENU_GENERAL};
@@ -158,6 +175,31 @@ int main(){
         if(d.value=="21:9")saw_ultrawide=true;
     }
     assert(saw_auto && saw_ultrawide);
+    // Interface language: Auto is the default and asks the console; a manual
+    // choice applies at once without a query; returning to Auto asks again.
+    {
+        config before=cfg;cfg.language=CONFIG_LANGUAGE_AUTO;console_language_stub=UI_XC_LANGUAGE_GERMAN;
+        unsigned q0=console_language_queries;
+        begin();open_category(2);down(3);
+        keys.push_back(RIGHT_FLAG);                      /* Auto -> English */
+        keys.push_back(LEFT_FLAG);                       /* English -> Auto: query the console again */
+        keys.push_back(LEFT_FLAG);                       /* Auto -> Русский */
+        back(2);finish();
+        assert(cfg.language==CONFIG_LANGUAGE_RUSSIAN && selected_language==CONFIG_LANGUAGE_RUSSIAN);
+        assert(console_language_queries==q0+1);
+        bool saw_auto=false,saw_english=false,saw_russian=false;
+        for(const auto &d:draws)if(d.label=="Interface language") {
+            if(d.value=="Auto (Xbox language)")saw_auto=true;
+            if(d.value=="English")saw_english=true;
+            if(d.value=="\xd0\xa0\xd1\x83\xd1\x81\xd1\x81\xd0\xba\xd0\xb8\xd0\xb9")saw_russian=true;
+        }
+        assert(saw_auto && saw_english && saw_russian);
+        /* Back to Auto with a console set to an unsupported language: English. */
+        console_language_stub=UI_XC_LANGUAGE_JAPANESE;
+        begin();open_category(2);down(3);keys.push_back(RIGHT_FLAG);back(2);finish();
+        assert(cfg.language==CONFIG_LANGUAGE_AUTO && selected_language==CONFIG_LANGUAGE_ENGLISH && console_language_queries==q0+2);
+        cfg=before;
+    }
     // On a 4:3 CRT, Auto reports Auto (4:3) even when stream resolution is 1280x720.
     cfg.width=1280;cfg.height=720;cfg.ui_layout=UI_LAYOUT_AUTO;crt_output_status_stub=1;
     draws.clear();begin();open_category(2);open_category(2);down(1);back(3);finish();
@@ -165,12 +207,18 @@ int main(){
     for(const auto &d:draws)if(d.label=="Interface layout" && d.value=="Auto (4:3)")saw_crt_auto=true;
     assert(saw_crt_auto);
     crt_output_status_stub=0;
-    cfg=original;begin(true);keys={RIGHT_FLAG,B_FLAG};finish();assert(cfg.fps==30 && cfg.width==1920);
+    cfg=original;begin(true);keys={RIGHT_FLAG,B_FLAG};finish();assert(cfg.stream_profile==CONFIG_PROFILE_WIRELESS);
+    begin(true);keys={RIGHT_FLAG,B_FLAG};finish();assert(cfg.stream_profile==CONFIG_PROFILE_CRT_DISPLAY && cfg.width==640 && cfg.height==480);
+    begin(true);keys={LEFT_FLAG,B_FLAG};finish();assert(cfg.stream_profile==CONFIG_PROFILE_WIRELESS);
     for(int c=0;c<6;c++)for(int key:{LB_FLAG,RB_FLAG}){begin();down(c);keys.push_back(A_FLAG);keys.push_back(key);finish();assert(navigation_pending==(key==LB_FLAG?UI_PAGE_COUNT:UI_HOME));}
     cfg=original;begin();down(2);keys.push_back(A_FLAG);keys.push_back(A_FLAG);keys.push_back(RIGHT_FLAG);down(1);keys.push_back(RIGHT_FLAG);back(3);finish();assert(cfg.ui_background==1 && cfg.ui_accent==1);
     keys={UP_FLAG,A_FLAG,B_FLAG};appearance_menu();assert(keys.empty() && wallpaper_calls==1);
     keys={UP_FLAG,LEFT_FLAG,RIGHT_FLAG,B_FLAG};appearance_menu();assert(keys.empty() && wallpaper_calls==1);
-    unsigned prior=hosts_calls;begin();keys.push_back(A_FLAG);keys.push_back(A_FLAG);down(1);keys.push_back(A_FLAG);down(1);keys.push_back(A_FLAG);back(2);finish();assert(hosts_calls==prior+3);
+    keys={};down(7);keys.push_back(RIGHT_FLAG);keys.push_back(B_FLAG);
+    appearance_menu();assert(keys.empty() && cfg.home_layout==CONFIG_HOME_HOST_HUB && merged_hosts);
+    down(7);keys.push_back(RIGHT_FLAG);keys.push_back(B_FLAG);
+    appearance_menu();assert(keys.empty() && cfg.home_layout==CONFIG_HOME_DASHBOARD && !merged_hosts);
+    unsigned prior=hosts_calls,prior_diagnosis=diagnosis_calls;begin();keys.push_back(A_FLAG);keys.push_back(A_FLAG);down(1);keys.push_back(A_FLAG);down(1);keys.push_back(A_FLAG);back(2);finish();assert(hosts_calls==prior+2 && diagnosis_calls==prior_diagnosis+1);
     bool mdns=cfg.mdns_discovery;begin();keys.push_back(A_FLAG);down(3);keys.push_back(RIGHT_FLAG);back(2);finish();assert(cfg.mdns_discovery!=mdns);
     cfg=original;config_apply_preset(&cfg,CONFIG_PROFILE_SMOOTH);
     begin(true);keys.push_back(DOWN_FLAG);keys.push_back(A_FLAG);down(4);keys.push_back(RIGHT_FLAG);back(2);finish();assert(!cfg.fast_decode && cfg.stream_profile==0 && cfg.image_quality==1);

@@ -1948,6 +1948,19 @@ static int slice_decode_thread(AVCodecContext *c, void *arg)
     }
 }
 
+static int execute_mpeg_slices(AVCodecContext *avctx,MpegEncContext *s,int count)
+{
+    int results[MAX_THREADS],i,error=0;
+    if (!count) return 0;
+    memset(results,0,sizeof(results));
+    avctx->execute(avctx,slice_decode_thread,s->thread_context,results,count,sizeof(void*));
+    for (i=0;i<count;i++) {
+        s->er.error_count+=s->thread_context[i]->er.error_count;
+        if (results[i]<0 && !error) error=results[i];
+    }
+    return error;
+}
+
 /**
  * Handle slice ends.
  * @return 1 if it seems to be the last slice
@@ -2279,12 +2292,10 @@ static int decode_chunks(AVCodecContext *avctx,
             if (s2->pict_type != AV_PICTURE_TYPE_B || avctx->skip_frame <= AVDISCARD_DEFAULT) {
                 if (HAVE_THREADS && (avctx->active_thread_type & FF_THREAD_SLICE) &&
                     !avctx->hwaccel) {
-                    int i;
+                    int error;
                     av_assert0(avctx->thread_count > 1);
-
-                    avctx->execute(avctx, slice_decode_thread,  &s2->thread_context[0], NULL, s->slice_count, sizeof(void*));
-                    for (i = 0; i < s->slice_count; i++)
-                        s2->er.error_count += s2->thread_context[i]->er.error_count;
+                    error=execute_mpeg_slices(avctx,s2,s->slice_count);
+                    if (error<0 && (avctx->err_recognition & AV_EF_EXPLODE)) return error;
                 }
 
                 if (CONFIG_VDPAU && uses_vdpau(avctx))
@@ -2340,14 +2351,9 @@ static int decode_chunks(AVCodecContext *avctx,
             }
             if (HAVE_THREADS && (avctx->active_thread_type & FF_THREAD_SLICE) &&
                 !avctx->hwaccel && s->slice_count) {
-                int i;
-
-                avctx->execute(avctx, slice_decode_thread,
-                               s2->thread_context, NULL,
-                               s->slice_count, sizeof(void*));
-                for (i = 0; i < s->slice_count; i++)
-                    s2->er.error_count += s2->thread_context[i]->er.error_count;
-                s->slice_count = 0;
+                int error=execute_mpeg_slices(avctx,s2,s->slice_count);
+                s->slice_count=0;
+                if (error<0 && (avctx->err_recognition & AV_EF_EXPLODE)) return error;
             }
             if (last_code == 0 || last_code == SLICE_MIN_START_CODE) {
                 ret = mpeg_decode_postinit(avctx);
@@ -2512,7 +2518,7 @@ static int decode_chunks(AVCodecContext *avctx,
                                      s2->slice_context_count / 2) /
                                     s2->slice_context_count;
                     av_assert0(avctx->thread_count > 1);
-                    if (threshold <= mb_y) {
+                    if (s->slice_count < s2->slice_context_count && threshold <= mb_y) {
                         MpegEncContext *thread_context = s2->thread_context[s->slice_count];
 
                         thread_context->start_mb_y = mb_y;

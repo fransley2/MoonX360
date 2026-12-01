@@ -31,10 +31,11 @@ int main(){
     assert(config_profiles_create(&p,&c,"Meu perfil 1"));assert(p.count==1 && p.generation==1);
     assert(config_profiles_rename(&p,0,"Sala \xC3\xA0 noite"));
     user_profiles loaded={};loaded.slot=-1;assert(config_profiles_load(&loaded));assert(loaded.count==1 && !strcmp(loaded.items[0].name,"Sala \xC3\xA0 noite"));
-    config other=c;other.width=1920;other.height=1080;other.fps=60;other.bitrate_kbps=20000;other.packet_size=1200;other.slice_count=12;
+    config other=c;other.stream_codec=STREAM_CODEC_MPEG2;other.width=1920;other.height=1080;other.fps=60;other.bitrate_kbps=20000;other.packet_size=1200;other.slice_count=12;
     other.fast_decode=false;other.renderer=2;other.vsync=false;other.sops=false;other.local_audio=true;other.image_quality=2;
     other.adaptive_quality=1;other.thread_layout=0;other.decode_workers=3;other.stream_profile=0;
     assert(config_profiles_create(&p,&other,"TV"));
+    assert(config_profiles_load(&loaded) && loaded.items[1].options.stream_codec==STREAM_CODEC_MPEG2);
     config applied=c;assert(config_profiles_apply(&p,1,&applied));stream_options actual;config_profile_capture(&actual,&applied);
     assert(!memcmp(&actual,&p.items[1].options,sizeof(actual)));
     assert(!strcmp(applied.host,c.host) && applied.language==c.language && applied.left_min==17 && applied.stats_overlay && applied.session_report);
@@ -117,32 +118,41 @@ int main(){
     std::map<std::string,std::string> disk_before=files;
     c.language=2;c.ui_accent=3;c.left_min=17;strcpy(c.host,"kept-host");c.bitrate_kbps=12345;config_customize_stream(&c);
     int vis[CONFIG_PROFILE_COUNT];int vis_count=config_visible_factory_profiles(vis,CONFIG_PROFILE_COUNT);
-    assert(vis_count==8 && vis[1]==CONFIG_PROFILE_PERFORMANCE && vis[vis_count-1]==CONFIG_PROFILE_CRT_RETRO_240P);
-    for(int i=0;i<vis_count+CONFIG_USER_PROFILE_MAX;i++) {
+    assert(vis_count==10 && vis[1]==CONFIG_PROFILE_PERFORMANCE && vis[5]==CONFIG_PROFILE_H264_LEAN_1080 &&
+           vis[vis_count-2]==CONFIG_PROFILE_CRT_RETRO_240P && vis[vis_count-1]==CONFIG_PROFILE_MPEG2_1080);
+    const int primary[]={CONFIG_PROFILE_SMOOTH,CONFIG_PROFILE_PERFORMANCE,CONFIG_PROFILE_STANDARD,
+        CONFIG_PROFILE_WIRELESS,CONFIG_PROFILE_CRT_DISPLAY};
+    const int primary_count=sizeof(primary)/sizeof(primary[0]);
+    for(int i=0;i<vis_count;i++){
+        bool in_primary=false;
+        for(int j=0;j<primary_count;j++)if(primary[j]==vis[i])in_primary=true;
+        assert(config_profile_is_primary(vis[i])==in_primary);
+    }
+    for(int i=0;i<primary_count+CONFIG_USER_PROFILE_MAX;i++) {
         assert(config_cycle_profile(&choices,&c,1));
-        assert(i<vis_count?config_match_factory(&c)==vis[i]:config_profiles_selected(&choices,&c)==i-vis_count);
+        assert(i<primary_count?config_match_factory(&c)==primary[i]:config_profiles_selected(&choices,&c)==i-primary_count);
         assert(c.language==2 && c.ui_accent==3 && c.left_min==17 && !strcmp(c.host,"kept-host"));
         assert(config_save(&c));config_load(&restarted);
         stream_options x,y;config_profile_capture(&x,&c);config_profile_capture(&y,&restarted);assert(!memcmp(&x,&y,sizeof(x)));
     }
     assert(config_cycle_profile(&choices,&c,1) && config_match_factory(&c)==CONFIG_PROFILE_SMOOTH);
-    for(int i=vis_count+CONFIG_USER_PROFILE_MAX-1;i>=0;i--) {
+    for(int i=primary_count+CONFIG_USER_PROFILE_MAX-1;i>=0;i--) {
         assert(config_cycle_profile(&choices,&c,-1));
-        assert(i<vis_count?config_match_factory(&c)==vis[i]:config_profiles_selected(&choices,&c)==i-vis_count);
+        assert(i<primary_count?config_match_factory(&c)==primary[i]:config_profiles_selected(&choices,&c)==i-primary_count);
     }
     choices.items[0].options.fps=90;memset(choices.items[1].name,'x',sizeof(choices.items[1].name));
-    config_select_factory(&c,CONFIG_PROFILE_CRT_RETRO_240P);assert(config_cycle_profile(&choices,&c,1));
+    config_select_factory(&c,CONFIG_PROFILE_CRT_DISPLAY);assert(config_cycle_profile(&choices,&c,1));
     assert(config_profiles_selected(&choices,&c)==2);
     config invalid_before=c;assert(!config_profiles_apply(&choices,1,&c) && !memcmp(&c,&invalid_before,sizeof(c)));
     choices.count=CONFIG_USER_PROFILE_MAX+1;assert(config_profiles_selected(&choices,&c)==-1);
     assert(!config_profiles_apply(&choices,0,&c));c.bitrate_kbps=12345;config_customize_stream(&c);
-    assert(config_cycle_profile(&choices,&c,-1) && config_match_factory(&c)==CONFIG_PROFILE_CRT_RETRO_240P);
+    assert(config_cycle_profile(&choices,&c,-1) && config_match_factory(&c)==CONFIG_PROFILE_CRT_DISPLAY);
     user_profiles empty={};c.bitrate_kbps=12345;config_customize_stream(&c);
     assert(config_cycle_profile(&empty,&c,1) && config_match_factory(&c)==CONFIG_PROFILE_SMOOTH);
     config_customize_stream(&c);assert(config_match_factory(&c)==CONFIG_PROFILE_SMOOTH);
     c.vsync=false;assert(!config_match_factory(&c));
     c.packet_size=1200;assert(!config_match_factory(&c));
-    assert(config_cycle_profile(&empty,&c,-1) && config_match_factory(&c)==CONFIG_PROFILE_CRT_RETRO_240P);
+    assert(config_cycle_profile(&empty,&c,-1) && config_match_factory(&c)==CONFIG_PROFILE_CRT_DISPLAY);
     puts("PASS: inline cycle 0/8 saved, full effective matching, invalid entries, canonical factory/global isolation and FPS restart persistence");
     // Failure at every durable write boundary: memory unchanged, intent recovers
     // renamed profile, current selection and ALL per-game references together.

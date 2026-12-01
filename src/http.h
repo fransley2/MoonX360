@@ -8,6 +8,8 @@ struct http_response {
     int status;
     char *body;     /* NUL-terminated, caller frees */
     size_t len;
+    unsigned char peer[32];
+    bool peer_known, identity_changed;
 };
 
 /*
@@ -24,6 +26,10 @@ bool http_get_cancel(const char *host,int port,bool https,const char *path,
                      const struct client_identity *id,int timeout_ms,
                      volatile int *cancel,struct http_response *out);
 void http_response_free(struct http_response *r);
+bool http_resolve_host(const char *name,char address[64],volatile int *cancel);
+bool http_get_peer(const char *host,int port,const char *path,const struct client_identity *id,
+                   int timeout_ms,volatile int *cancel,const unsigned char *expected_peer,
+                   struct http_response *out);
 /* Wake-only plain HTTP: one absolute deadline covers connect/send/read;
  * cancellation is sampled at most every 10 ms while waiting for the socket. */
 bool http_get_plain_probe(const char *host,int port,const char *path,int timeout_ms,

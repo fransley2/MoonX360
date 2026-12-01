@@ -105,7 +105,7 @@ static void mark_overlay_fence(DWORD f)
     gfx_overlay_mark_used(f);
 }
 
-static DWORD tick, overlay_last_ms, overlay_last_video_ms, network_updated_ms;
+static DWORD tick, overlay_last_ms, overlay_last_draw_ms, overlay_last_video_ms, network_updated_ms;
 static bool overlay_has_text, overlay_rates_valid, overlay_update_pending;
 static int overlay_last_mode, overlay_last_dev_page, overlay_last_alert;
 static uint32_t overlay_last_loss, overlay_last_overflows;
@@ -123,7 +123,9 @@ enum {TIME_DECODE,TIME_FRAME_COPY,TIME_TEXTURE_LOCK,TIME_TEXTURE_COPY,TIME_GPU_S
 static gpu_time_window pipeline_times[TIME_COUNT];
 static uint32_t pipeline_ema[TIME_COUNT];
 static int session_slices=8;
+static bool session_mpeg2;
 static float gfx_display_hz() {return 60.0f;}
+static void gfx_display_size(int *w,int *h) {*w=1920;*h=1080;}
 static bool network_valid = true;
 static int requested_shader;
 static gpu_quality_policy quality_policy;
@@ -263,6 +265,32 @@ int main(void) {
     tick += 16;
     assert(overlay_collect(&t) && gfx_overlay_update(&t) && overlay_w[overlay_active] >= 288);
     pending_fences.clear();
+
+    /* Detailed mode updates the latest frame samples without resetting 1 Hz rates. */
+    int graph_base_w,graph_base_h,graph_w,graph_h;
+    const gpu_time_window previous_decode_window=pipeline_times[TIME_DECODE];
+    for (unsigned i=0;i<GPU_TIME_SAMPLES+8;i++) gpu_time_add(&pipeline_times[TIME_DECODE],8000+i);
+    DWORD old_rate_tick=overlay_last_ms;
+    tick+=249;
+    assert(!overlay_collect(&t));
+    tick++;
+    assert(overlay_collect(&t) && overlay_last_ms==old_rate_tick);
+    assert(t.decode_history_count==OVERLAY_DECODE_SAMPLES);
+    assert(t.decode_history_us[0]==8000+GPU_TIME_SAMPLES+8-OVERLAY_DECODE_SAMPLES);
+    assert(t.decode_history_us[OVERLAY_DECODE_SAMPLES-1]==8000+GPU_TIME_SAMPLES+7);
+    assert(t.display_w==1920 && t.display_h==1080);
+    overlay_telemetry without_graph=t;
+    without_graph.decode_history_count=0;
+    overlay_measure_panel(&without_graph,1280,&graph_base_w,&graph_base_h);
+    overlay_measure_panel(&t,1280,&graph_w,&graph_h);
+    assert(graph_w==graph_base_w && graph_h==graph_base_h+70);
+    assert(gfx_overlay_update(&t));
+    overlay_measure_panel(&t,640,&graph_w,&graph_h);
+    canvas_t graph_crt;
+    assert(cv_init(&graph_crt,graph_w,graph_h));
+    overlay_render_panel(&graph_crt,&t,640);
+    cv_free(&graph_crt);
+    pipeline_times[TIME_DECODE]=previous_decode_window;
 
     /* 4. DEVELOPER mode (FFmpeg 16:9): <= 520px wide, p50/p95/p99 + sample count */
     stub_overlay_mode = OVERLAY_DEVELOPER;

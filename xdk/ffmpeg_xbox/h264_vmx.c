@@ -24,6 +24,7 @@
 #include "libavcodec/h264qpel.h"
 #include "libavcodec/videodsp.h"
 #include "xbox_dsp.h"
+#include "h264_lf_strength.h"
 #ifndef XDK_VMX_AB_EXPERIMENT
 #define XDK_VMX_AB_EXPERIMENT 0
 #endif
@@ -815,6 +816,45 @@ LF_WRAPPERS(chroma,0)
 #undef LF_SHR
 #undef LF_TWO
 
+/* ML360_MB_BEGIN (the host loopfilter fixture replaces this block with stubs) */
+/* ------------------------------------------------- per-MB deblock (ML360) */
+
+#include "h264_lf_tables.h"
+#include "h264_mb_deblock.h"
+
+static unsigned mbdeblock_ok;
+ff_xbox_mb_deblock_fn ff_xbox_mb_deblock = NULL;
+int ff_xbox_slice_order_all = 0; /* read by the patched execute_decode_slices */
+
+static __forceinline int xd_any(xv v)
+{
+    unsigned cr;
+    __vcmpequbR(v, __vzero(), &cr);
+    return (cr & 0x80u) == 0;
+}
+
+/* bS: int16 [2][4][4], 16-aligned, unused edges zero. e0v/e0h: 0 no
+ * neighbour edge, 1 normal (if any strength), 2 strong. */
+static void xbox_mb_deblock(uint8_t *y, uint8_t *cb, uint8_t *cr, int ls, int uvls, const int16_t *bS,
+                            int e0v, int e0h, int t8, int qp, int qp0, int qp1, int qc, int qc0, int qc1,
+                            int a, int b)
+{
+    static const __declspec(align(16)) unsigned char first[16] = { 255, 255, 255, 255 };
+    static const __declspec(align(16)) unsigned char third[16] = { 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 255, 255 };
+    const xv f = *(const xv *)first, t = *(const xv *)third;
+    const xv bsv = __vpkshus(__lvx((void *)bS, 0), __lvx((void *)bS, 16));
+    const xv bsh = __vpkshus(__lvx((void *)bS, 32), __lvx((void *)bS, 48));
+    const int iv = xd_any(__vandc(bsv, f)) ? (t8 ? 1 : 2) : 0;
+    const int ih = xd_any(__vandc(bsh, f)) ? (t8 ? 1 : 2) : 0;
+    if (!xd_tables_ready)
+        return;
+    if (e0v == 1 && !xd_any(__vand(bsv, f))) e0v = 0;
+    if (e0h == 1 && !xd_any(__vand(bsh, f))) e0h = 0;
+    xd_filter_dir(0, bsv, e0v, iv, xd_any(__vand(bsv, t)), qp, qp0, qc, qc0, a, b, y, cb, cr, ls, uvls);
+    xd_filter_dir(1, bsh, e0h, ih, xd_any(__vand(bsh, t)), qp, qp1, qc, qc1, a, b, y, cb, cr, ls, uvls);
+}
+/* ML360_MB_END */
+
 /* ------------------------------------------------------------ init hooks */
 
 void ff_h264qpel_init_xbox(H264QpelContext *c, int bit_depth)
@@ -849,7 +889,18 @@ void ff_h264chroma_init_xbox(H264ChromaContext *c, int bit_depth)
 void ff_h264dsp_init_xbox(H264DSPContext *c, const int bit_depth, const int chroma_format_idc)
 {
     unsigned enabled_lf = loopfilter_ok & ff_xbox_loopfilter_mask;
+    ff_xbox_mb_deblock = NULL;
+    ff_xbox_slice_order_all = (ff_xbox_vmx_flags & XVMX_SLICEORDER) != 0;
     if (!tested || bit_depth != 8) return;
+    /* Plain C, exact (tests/test_lf_strength.c); ff_h264_filter_mb_fast
+     * still sends chroma_qp_diff streams, and h264.c MBAFF ones, down the
+     * full path. */
+    if (ff_xbox_vmx_flags & XVMX_LFSTRENGTH)
+        c->h264_loop_filter_strength = xbox_h264_loop_filter_strength;
+    /* The per-MB kernels run inside the fast path, which needs the strength
+     * hook above for inter macroblocks. */
+    ff_xbox_mb_deblock = ((ff_xbox_vmx_flags & (XVMX_MBDEBLOCK | XVMX_LFSTRENGTH)) == (XVMX_MBDEBLOCK | XVMX_LFSTRENGTH) &&
+                          mbdeblock_ok && chroma_format_idc == 1) ? xbox_mb_deblock : NULL;
     if (ff_xbox_vmx_flags & XVMX_LOOPFILTER) {
         if (enabled_lf & 1) c->h264_v_loop_filter_luma = lf_v_luma;
         if (enabled_lf & 2) c->h264_h_loop_filter_luma = lf_h_luma;
@@ -1136,6 +1187,105 @@ static int test_loopfilters(H264DSPContext *dc, void (*log)(const char *))
 }
 /* LF_TEST_END */
 
+/* Per-MB kernels against FFmpeg's C edge filters called in the order of
+ * h264_filter_mb_fast_internal (vertical edges left to right, luma then
+ * chroma, then horizontal edges top to bottom). Whole buffers compared. */
+static void mb_reference_edge(H264DSPContext *dc, int dir, int luma, uint8_t *pix, int stride,
+                              const int16_t *bs, int qp, int a, int b, int strong)
+{
+    const int alpha = xd_alpha_table[qp + a], beta = xd_beta_table[qp + b];
+    int8_t tc[4];
+    int i;
+    if (!alpha || !beta) return;
+    if (strong) {
+        if (luma) (dir ? dc->h264_v_loop_filter_luma_intra : dc->h264_h_loop_filter_luma_intra)(pix, stride, alpha, beta);
+        else (dir ? dc->h264_v_loop_filter_chroma_intra : dc->h264_h_loop_filter_chroma_intra)(pix, stride, alpha, beta);
+        return;
+    }
+    for (i = 0; i < 4; i++) tc[i] = (int8_t)(xd_tc0_table[qp + a][bs[i]] + (luma ? 0 : 1));
+    if (luma) (dir ? dc->h264_v_loop_filter_luma : dc->h264_h_loop_filter_luma)(pix, stride, alpha, beta, tc);
+    else (dir ? dc->h264_v_loop_filter_chroma : dc->h264_h_loop_filter_chroma)(pix, stride, alpha, beta, tc);
+}
+
+static void mb_reference(H264DSPContext *dc, uint8_t *y, uint8_t *cb, uint8_t *cr, int ls, int uvls,
+                         int16_t bS[2][4][4], const int e0[2], int t8, int qp, const int qpn[2], int qc,
+                         const int qcn[2], int a, int b)
+{
+    int dir, e;
+    for (dir = 0; dir < 2; dir++) {
+        for (e = 0; e < 4; e++) {
+            const int16_t *bs = bS[dir][e];
+            const int luma_step = dir ? 4 * e * ls : 4 * e, chroma_step = dir ? 2 * e * uvls : 2 * e;
+            const int strong = e == 0 && e0[dir] == 2;
+            if (e == 0 ? !e0[dir] : (t8 && (e & 1))) continue;
+            if (!(bs[0] | bs[1] | bs[2] | bs[3])) continue;
+            mb_reference_edge(dc, dir, 1, y + luma_step, ls, bs, e ? qp : qpn[dir], a, b, strong);
+            if (!(e & 1)) {
+                mb_reference_edge(dc, dir, 0, cb + chroma_step, uvls, bs, e ? qc : qcn[dir], a, b, strong);
+                mb_reference_edge(dc, dir, 0, cr + chroma_step, uvls, bs, e ? qc : qcn[dir], a, b, strong);
+            }
+        }
+    }
+}
+
+static int test_mb_deblock(H264DSPContext *dc, void (*log)(const char *))
+{
+    enum { LS = 64, LR = 40, CS = 48, CR = 24, TRIALS = 3000 };
+    static __declspec(align(16)) uint8_t ly[2][LS * LR], lc[2][2][CS * CR];
+    static __declspec(align(16)) int16_t bS[2][4][4];
+    int trial, failures = 0;
+    xd_init_tables(xd_alpha_table, xd_beta_table, xd_tc0_table);
+    mbdeblock_ok = 1;
+    for (trial = 0; trial < TRIALS && mbdeblock_ok; trial++) {
+        const int kind = trial % 4, phase = (trial >> 2) & 1, base = (int)(rng() % 200) + 20;
+        const int t8 = (trial >> 3) & 1, intra = (trial % 7) == 0;
+        const int qp = (int)(rng() % 52), qc = (int)(rng() % 52);
+        const int a = 52 + 2 * ((int)(rng() % 13) - 6), b = 52 + 2 * ((int)(rng() % 13) - 6);
+        int e0[2], qpn[2], qcn[2], dir, e, i, k;
+        uint8_t *y0 = ly[0] + 8 * LS + 16, *y1 = ly[1] + 8 * LS + 16;
+        const int coff = 4 * CS + 16 + 8 * phase;
+        for (k = 0; k < LS * LR; k++)
+            ly[0][k] = (uint8_t)(kind == 0 ? rng() : kind == 1 ? base + rng() % 5 : base + (rng() % 3) + ((k % LS) >= 16 + 0 ? 0 : 6) + ((k / LS) >= 8 ? 0 : 6));
+        for (i = 0; i < 2; i++)
+            for (k = 0; k < CS * CR; k++)
+                lc[0][i][k] = (uint8_t)(kind == 0 ? rng() : base + rng() % 4);
+        for (dir = 0; dir < 2; dir++) {
+            const int n = (int)(rng() % 52);
+            e0[dir] = intra ? 2 * (int)(rng() % 2) : (int)(rng() % 3);
+            qpn[dir] = (qp + n + 1) >> 1;
+            qcn[dir] = (qc + (int)(rng() % 52) + 1) >> 1;
+            for (e = 0; e < 4; e++)
+                for (i = 0; i < 4; i++) {
+                    int v;
+                    if (e == 0) v = e0[dir] == 2 ? 4 : e0[dir] == 1 ? (int)(rng() % 3) : 0;
+                    else if (t8 && (e & 1)) v = 0;
+                    else if (intra) v = 3;
+                    else v = (trial & 16) ? (int)(rng() % 4) : ((rng() & 3) ? 0 : 2);
+                    bS[dir][e][i] = (int16_t)v;
+                }
+        }
+        memcpy(ly[1], ly[0], sizeof(ly[0]));
+        memcpy(lc[1], lc[0], sizeof(lc[0]));
+        mb_reference(dc, y0, lc[0][0] + coff, lc[0][1] + coff, LS, CS, bS, e0, t8, qp, qpn, qc, qcn, a, b);
+        xbox_mb_deblock(y1, lc[1][0] + coff, lc[1][1] + coff, LS, CS, &bS[0][0][0], e0[0], e0[1], t8,
+                        qp, qpn[0], qpn[1], qc, qcn[0], qcn[1], a, b);
+        if (memcmp(ly[0], ly[1], sizeof(ly[0])) || memcmp(lc[0], lc[1], sizeof(lc[0]))) {
+            mbdeblock_ok = 0;
+            failures++;
+            if (log) {
+                char line[160];
+                _snprintf(line, sizeof(line), "vmx selftest: MB deblock trial %d MISMATCH (luma %d chroma %d e0 %d/%d t8 %d); keeping per-edge\n",
+                          trial, memcmp(ly[0], ly[1], sizeof(ly[0])) != 0, memcmp(lc[0], lc[1], sizeof(lc[0])) != 0, e0[0], e0[1], t8);
+                line[sizeof(line) - 1] = 0;
+                log(line);
+            }
+        }
+    }
+    if (log) log(mbdeblock_ok ? "vmx selftest: MB deblock: VMX PASS (3000 macroblocks)\n"
+                              : "vmx selftest: MB deblock: FALLBACK\n");
+    return failures;
+}
+
 int ff_xbox_dsp_selftest(void (*log)(const char *line))
 {
     static __declspec(align(16)) uint8_t src[T_STRIDE * T_ROWS];
@@ -1290,6 +1440,7 @@ int ff_xbox_dsp_selftest(void (*log)(const char *line))
     failures += test_idct_batches(&dc, log);
     if (log) log("vmx selftest: IDCT batches complete; LOOPFILTER begin\n");
     failures += test_loopfilters(&dc, log);
+    failures += test_mb_deblock(&dc, log);
     tested = 1;
     if (log) {
         _snprintf(line, sizeof(line), "vmx selftest: qpel16 put %04x avg %04x, qpel8 put %04x avg %04x, "

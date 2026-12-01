@@ -6,6 +6,7 @@
 #include "../../src/aurora_paths.h"
 #include "../../src/aurora_detect.h"
 #include "../../src/platform.h"
+#include "../../src/ui/ui.h"
 #include <stdio.h>
 #include <errno.h>
 #include <stdlib.h>
@@ -547,14 +548,21 @@ int aurora_shortcut_detect_aurora(char *path,size_t cap)
     else aurora_detect_log(found<0?"[AuroraDetect] cancelled\n":"[AuroraDetect] not found\n");
     return found;
 }
+/* System keyboard prompts in the interface language (UTF-8 -> UTF-16). */
+static const WCHAR *aurora_prompt(WCHAR *out,int capacity,const char *english)
+{
+    if(!MultiByteToWideChar(CP_UTF8,0,ui_translate(english),-1,out,capacity))
+        MultiByteToWideChar(CP_UTF8,0,english,-1,out,capacity);
+    out[capacity-1]=0;return out;
+}
 int aurora_shortcut_edit_path(char *path,size_t cap,const char *title)
 {
     if(!path || cap>160 || cap<2)return -1;
-    WCHAR initial[160],result[160],heading[96];
+    WCHAR initial[160],result[160],heading[96],help[128];
     if(!MultiByteToWideChar(CP_UTF8,0,path,-1,initial,160) ||
-       !MultiByteToWideChar(CP_UTF8,0,title,-1,heading,96))return -1;
+       !MultiByteToWideChar(CP_UTF8,0,ui_translate(title),-1,heading,96))return -1;
     ZeroMemory(result,sizeof(result));XOVERLAPPED pending;ZeroMemory(&pending,sizeof(pending));
-    DWORD rc=XShowKeyboardUI(0,VKBD_DEFAULT,initial,heading,L"Enter a drive path. B cancels.",result,(DWORD)cap,&pending);
+    DWORD rc=XShowKeyboardUI(0,VKBD_DEFAULT,initial,heading,aurora_prompt(help,128,"Enter a drive path. B cancels."),result,(DWORD)cap,&pending);
     if(rc==ERROR_IO_PENDING){while(!XHasOverlappedIoCompleted(&pending))Sleep(16);rc=XGetOverlappedResult(&pending,NULL,FALSE);}
     if(rc==ERROR_CANCELLED)return 0;
     if(rc!=ERROR_SUCCESS || !WideCharToMultiByte(CP_UTF8,0,result,-1,path,(int)cap,NULL,NULL))return -1;
@@ -563,10 +571,10 @@ int aurora_shortcut_edit_path(char *path,size_t cap,const char *title)
 int aurora_browser_edit_name(char *name,size_t cap)
 {
     if(!name || cap<2 || cap>64)return -1;
-    WCHAR initial[64],result[64];
+    WCHAR initial[64],result[64],heading[96],help[128];
     if(!MultiByteToWideChar(CP_UTF8,0,name,-1,initial,64))return -1;
     ZeroMemory(result,sizeof(result));XOVERLAPPED pending;ZeroMemory(&pending,sizeof(pending));
-    DWORD rc=XShowKeyboardUI(0,VKBD_DEFAULT,initial,L"Create Folder",L"Enter one folder name.",result,(DWORD)cap,&pending);
+    DWORD rc=XShowKeyboardUI(0,VKBD_DEFAULT,initial,aurora_prompt(heading,96,"Create Folder"),aurora_prompt(help,128,"Enter one folder name."),result,(DWORD)cap,&pending);
     if(rc==ERROR_IO_PENDING){while(!XHasOverlappedIoCompleted(&pending))Sleep(16);rc=XGetOverlappedResult(&pending,NULL,FALSE);}
     if(rc==ERROR_CANCELLED)return 0;
     if(rc!=ERROR_SUCCESS || !WideCharToMultiByte(CP_UTF8,0,result,-1,name,(int)cap,NULL,NULL))return -1;
@@ -574,11 +582,11 @@ int aurora_browser_edit_name(char *name,size_t cap)
 }
 int aurora_shortcut_edit_metadata_id(char text[9])
 {
-    WCHAR initial[9],result[9];
+    WCHAR initial[9],result[9],heading[96],help[160];
     if(!MultiByteToWideChar(CP_UTF8,0,text,-1,initial,9))return -1;
     ZeroMemory(result,sizeof(result));XOVERLAPPED pending;ZeroMemory(&pending,sizeof(pending));
-    DWORD rc=XShowKeyboardUI(0,VKBD_DEFAULT,initial,L"Xbox 360 Metadata Title ID",
-        L"Enter 8 hex digits, or leave empty for None. No automatic matching.",result,9,&pending);
+    DWORD rc=XShowKeyboardUI(0,VKBD_DEFAULT,initial,aurora_prompt(heading,96,"Xbox 360 Metadata Title ID"),
+        aurora_prompt(help,160,"Enter 8 hex digits, or leave empty for None. No automatic matching."),result,9,&pending);
     if(rc==ERROR_IO_PENDING){while(!XHasOverlappedIoCompleted(&pending))Sleep(16);rc=XGetOverlappedResult(&pending,NULL,FALSE);}
     if(rc==ERROR_CANCELLED)return 0;
     if(rc!=ERROR_SUCCESS || !WideCharToMultiByte(CP_UTF8,0,result,-1,text,9,NULL,NULL))return -1;
@@ -587,11 +595,11 @@ int aurora_shortcut_edit_metadata_id(char text[9])
 int aurora_shortcut_edit_metadata_text(char *text,size_t cap,bool description)
 {
     if(!text || cap<2 || cap>256)return -1;
-    WCHAR initial[256],result[256];
+    WCHAR initial[256],result[256],heading[96],help[160];
     if(!MultiByteToWideChar(CP_UTF8,0,text,-1,initial,256))return -1;
     ZeroMemory(result,sizeof(result));XOVERLAPPED pending;ZeroMemory(&pending,sizeof(pending));
-    DWORD rc=XShowKeyboardUI(0,VKBD_DEFAULT,initial,description?L"Aurora Description":L"Aurora Display Title",
-        L"This changes Aurora metadata only; Direct Launch stays intact.",result,(DWORD)cap,&pending);
+    DWORD rc=XShowKeyboardUI(0,VKBD_DEFAULT,initial,aurora_prompt(heading,96,description?"Aurora Description":"Aurora Display Title"),
+        aurora_prompt(help,160,"This changes Aurora metadata only; Direct Launch stays intact."),result,(DWORD)cap,&pending);
     if(rc==ERROR_IO_PENDING){while(!XHasOverlappedIoCompleted(&pending))Sleep(16);rc=XGetOverlappedResult(&pending,NULL,FALSE);}
     if(rc==ERROR_CANCELLED)return 0;
     if(rc!=ERROR_SUCCESS || !WideCharToMultiByte(CP_UTF8,0,result,-1,text,(int)cap,NULL,NULL))return -1;

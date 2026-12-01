@@ -2,6 +2,15 @@
 
 All notable changes to **MoonX360** are documented in this file.
 
+## [v0.2.7] ? 2026-12-01
+
+- Show the MoonX360 logo on the first startup frame and load custom wallpaper in the background.
+- Open the Library automatically after Easy Connect pairing. Keep connection and controller diagnostics available in Settings.
+- Add animated Contours across screens, lighter menu transitions and updated setup defaults.
+- Restore CRT to the main profile list and support left/right cycling of common and saved profiles.
+- Follow the Xbox language and add French, German, Italian, Polish and Russian. Add QR phone text entry for supported fields.
+- Add the experimental MPEG-2 and H.264 Lean 1080p60 profiles, VMX MPEG-2 decoding improvements and H.264 CABAC tuning.
+
 ## [v0.2.6] — 2026-11-27
 
 ### Single-File Distribution & Native Signed Auto-Update

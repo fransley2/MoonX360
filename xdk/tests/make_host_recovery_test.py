@@ -8,7 +8,7 @@ def fn(signature):
     while depth:depth+=(source[b]=='{')-(source[b]=='}');b+=1
     return source[a:b]
 a=source.index('struct refresh_job {');b=source.index('};',a)+2
-code=source[a:b]+'\n'+'\n'.join(fn(f) for f in ('static const char *host_saved_identity(void)\n{','static bool refresh_probe(', 'static void *refresh_task(', 'static void refresh_server(void)\n{'))
+code=source[a:b]+'\nstatic bool connection_identity_failed,connection_uuid_changed;\n'+'\n'.join(fn(f) for f in ('static const char *host_saved_identity(void)\n{','static bool refresh_probe(', 'static void *refresh_task(', 'static void refresh_server_at(', 'static void refresh_server(void)\n{'))
 fixture=r'''
 #include <assert.h>
 #include <stdio.h>
@@ -21,12 +21,24 @@ fixture=r'''
 #include "../src/mdns.h"
 #include "../src/ui/ui.h"
 #include <Limelight.h>
-struct gs_server {char hostname[64],address[64],uuid[80],app_version[32],gfe_version[32];unsigned short http_port,https_port;bool paired;
+struct gs_server {char hostname[64],address[64],uuid[80],app_version[32],gfe_version[32];unsigned short http_port,https_port;bool paired,peer_known;
  volatile int *cancel,*wake_cancel;int info_timeout_ms;char *rtsp_session_url;SERVER_INFORMATION info;};
 
 static config cfg;static gs_server server;static host_cache hosts;
-static bool server_ok,task_start_failed,task_was_cancelled,worker,aurora_direct_active;
+static bool server_ok,task_start_failed,task_was_cancelled,task_timed_out,worker,aurora_direct_active;
 static void plat_log(const char*){}
+#include "../src/host_compat.h"
+static bool peer_rejected;
+static gs_error_code gs_error_kind(){return GS_ERROR_IDENTITY;}
+static bool require_identity(){return true;}
+static bool gs_use_saved_peer(gs_server*,const char*){return !peer_rejected;}
+static bool gs_remember_peer(const gs_server*){return true;}
+static bool http_resolve_host(const char *host,char ip[16],volatile int*){
+    if(!strcmp(host,"gaming-pc"))strcpy(ip,"10.0.0.50");
+    else if(strspn(host,"0123456789.")==strlen(host))strcpy(ip,host);
+    else return false;
+    return true;
+}
 static volatile int task_cancel,task_phase;
 static unsigned tick,cancel_at;static int old_kind,auth_kind,plain_calls,auth_calls,opens,closes,saves,pairs;
 static bool advertise,legacy_confirm;static int confirm_keys;static char server_error[200];
@@ -79,6 +91,8 @@ static void reset(){
 }
 int main(){
  reset();refresh_server();assert(server_ok && server.paired && !strcmp(cfg.host,"10.0.0.50") && !opens && auth_calls==1 && !pairs);
+ reset();strcpy(cfg.host,"gaming-pc");refresh_server();assert(server_ok && !strcmp(cfg.host,"10.0.0.50") && auth_calls==1);
+ reset();peer_rejected=true;refresh_server();assert(connection_identity_failed && !server_ok && !auth_calls && !saves);peer_rejected=false;
  reset();old_kind=0;advertise=true;refresh_server();assert(server_ok && server.paired && !strcmp(cfg.host,"10.0.0.87"));
  assert(hosts.count==1 && !strcmp(hosts.hosts[0].ip,cfg.host) && saves==2 && opens==1 && closes==1 && !pairs);
  assert(server.info.address==server.address && server.info.serverInfoAppVersion==server.app_version && !server.cancel && !server.wake_cancel);

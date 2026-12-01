@@ -3,12 +3,12 @@
 #include <stdbool.h>
 #include "fast_decode.h"
 #include "video_decoder.h"
+#include "video_codec.h"
 #include "desktop_options.h"
 #include "file_explorer_fs.h"
 #include <stddef.h>
 
-enum config_language { CONFIG_LANGUAGE_ENGLISH, CONFIG_LANGUAGE_SPANISH,
-                       CONFIG_LANGUAGE_PT_BR, CONFIG_LANGUAGE_COUNT };
+#include "ui_language.h" /* enum config_language, Auto and console mapping */
 
 /* Legacy 0 becomes Auto. Legacy 1 remains an explicit 4:3 choice. */
 enum ui_layout_mode { UI_LAYOUT_AUTO, UI_LAYOUT_4_3, UI_LAYOUT_16_9, UI_LAYOUT_1_1,
@@ -29,6 +29,8 @@ enum crt_retro_preset { CRT_PRESET_CUSTOM = 0, CRT_PRESET_STANDARD_480 = 1,
                         CRT_PRESET_RETRO_4_3 = 2, CRT_PRESET_INTEGER_SHARP = 3,
                         CRT_PRESET_LOW_LATENCY = 4, CRT_PRESET_COUNT };
 
+enum config_home_layout { CONFIG_HOME_DASHBOARD=0, CONFIG_HOME_HOST_HUB=1, CONFIG_HOME_LAYOUT_COUNT };
+#define CONFIG_THEME_COUNT 3
 struct config {
     char host[64];
     char host_uuid[80]; /* selected host identity; never owned by stream profiles */
@@ -66,6 +68,9 @@ struct config {
     int launch_cover_ms; /* global 0..10000; not part of stream profiles */
     bool mdns_discovery;
     int adaptive_quality; /* 0 Off, 1 sustained-evidence recommendations; no automatic reconnect */
+    int stream_codec, mpeg2_vmx, mpeg2_threads, mpeg2_jobs;
+    int h264_cpu_opt; /* 0 Legacy, 1 Optimized (default), 2 Experimental */
+    bool shared_video_frames;
     int display_mode; /* render target: 0 auto, 1 widescreen 480p, 2 720p, 3 1080p, 4 640x480; next app start */
     int ui_layout; /* enum ui_layout_mode */
     int ui_safe_area; /* 0..10 percent per edge; UI only, next app start */
@@ -83,10 +88,17 @@ struct config {
     int previous_display_mode,previous_ui_layout,previous_safe_area;
     int mouse_hud,stream_menu_style; /* global: compact/text/hidden HUD; compact/sidebar menu */
     bool ui_motion; /* bounded local menu focus animation; global */
+    bool ui_effects; /* decorative glow/shadows/dynamic backgrounds; off = reduced effects; global */
+    int home_layout; /* enum config_home_layout: 0 Dashboard, 1 Host Hub; global */
+    int ui_theme; /* enum ds_theme_id: 0 Classic, 1 Aurora, 2 Midnight; global */
+    int ui_backdrop; /* 0 contours (default), 1 waves, 2 aurora, 3 mist */
+    int library_layout; /* enum library_layout: 0 Classic, 1 Cinematic, 2 Grid; global */
     int ui_background,ui_accent; /* global appearance, never owned by stream profiles */
     bool menu_sounds;
     int menu_volume; /* independent menu PCM volume, 0..100 */
-    int language; /* 0 English, 1 Spanish, 2 Brazilian Portuguese; persisted */
+    int language; /* saved preference: CONFIG_LANGUAGE_AUTO (default) or a manual
+                   * language (0 English, 1 Spanish, 2 PT-BR keep legacy values).
+                   * Never holds the detected language; see ui_language.h. */
     int thread_layout; /* 0 legacy, 1 balanced; next connection */
     int decode_workers; /* 3 or 4; requires rebuilt FFmpeg mapping */
     int left_min, left_max, right_min, right_max; /* axial activation/saturation percentages */
@@ -145,9 +157,12 @@ int config_cycle_fps(int fps, int direction);
 #define CONFIG_PROFILE_CRT_DISPLAY 11
 #define CONFIG_PROFILE_CRT_RETRO_240P 12
 #define CONFIG_PROFILE_LOW_LATENCY 13
-#define CONFIG_PROFILE_COUNT 14
+#define CONFIG_PROFILE_MPEG2_1080 14
+#define CONFIG_PROFILE_H264_LEAN_1080 15
+#define CONFIG_PROFILE_COUNT 16
 bool config_profile_is_legacy(int preset);
 bool config_profile_is_visible(int preset);
+bool config_profile_is_primary(int preset);
 int config_visible_factory_profiles(int *out,int capacity);
 bool config_is_crt_factory(int preset);
 bool config_is_crt_retro(const struct config *c);
@@ -185,6 +200,7 @@ int config_overlay_mode(const struct config *c);
 struct stream_options {
     int width,height,fps,bitrate_kbps,packet_size,slice_count;
     int fast_decode,renderer,vsync,sops,local_audio,image_quality;
+    int stream_codec;
     int adaptive_quality,thread_layout,decode_workers,audio_mode;
     int refresh_interval_ms,crt_clarity,new_options_owned;
     int refresh_smoothing,smoothing_strength,smoothing_options_owned; /* v1/v2 snapshots leave new options unchanged */

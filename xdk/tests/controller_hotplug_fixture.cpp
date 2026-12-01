@@ -93,7 +93,6 @@ int LiSendKeyboardEvent(short k,char action,char){assert(k=='A');if(action==KEY_
 void audio_set_volume(int){}
 static bool video_request_picture_refresh(){return false;}
 static void video_refresh_tick(uint32_t){}
-static bool ui_transition_active(){return false;}
 static void audio_menu_play(int){}
 static bool launch_active(){return false;}
 static void launch_command(bool,bool){}

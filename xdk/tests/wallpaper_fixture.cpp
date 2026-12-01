@@ -27,6 +27,51 @@ static bool storage_write(const char *name,const void *data,size_t len){assert(!
 static void message(int,const char*,const char*){messages++;}
 static void ui_home_set_user_wallpaper(const uint32_t *pixels,int w,int h){assert(pixels);applied++;last_w=w;last_h=h;}
 static bool config_save(void*){saves++;return !fail_config;}
+static bool fail_thread;
+static unsigned joins,prepared_count,published_count;
+struct plat_thread {
+    void *(*run)(void*);
+    void *arg;
+};
+static plat_thread worker;
+static char *storage_read(const char *name,size_t *n)
+{
+    assert(!strcmp(name,"home-wallpaper.png"));
+    return (char*)wallpaper_read_file((folder+"/home-wallpaper.png").c_str(),n);
+}
+static plat_thread *plat_thread_start(void *(*run)(void*),void *arg)
+{
+    if(fail_thread)return NULL;
+    worker={run,arg};
+    return &worker;
+}
+static void finish_worker()
+{
+    auto run=worker.run;
+    worker.run=NULL;
+    run(worker.arg);
+}
+static void plat_thread_join(plat_thread *thread)
+{
+    assert(thread==&worker);
+    if(worker.run)finish_worker();
+    joins++;
+}
+static int plat_atomic_load(volatile int *p){return *p;}
+static void plat_atomic_store(volatile int *p,int value){*p=value;}
+static uint32_t plat_now_ms(){return 0;}
+static void cl_log(const char*,...){}
+static uint32_t *ui_home_prepare_user_wallpaper(const uint32_t *pixels,int w,int h)
+{
+    assert(pixels && w==1920 && h==1080);
+    prepared_count++;
+    return (uint32_t*)malloc(sizeof(uint32_t));
+}
+static void ui_home_apply_prepared_wallpaper(const uint32_t *prepared)
+{
+    assert(prepared);
+    published_count++;
+}
 /* ACTUAL_SELECT */
 struct encoded {std::vector<unsigned char> data;};
 static void output(void *p,void *data,int len){encoded *e=(encoded*)p;unsigned char *s=(unsigned char*)data;e->data.insert(e->data.end(),s,s+len);}
@@ -36,7 +81,7 @@ int main(){
  char temp[MAX_PATH];GetTempPathA(MAX_PATH,temp);folder=std::string(temp)+"mx-wall-"+std::to_string(GetCurrentProcessId());std::filesystem::create_directories(folder);
  std::vector<unsigned char> pixels(1920*1080*4,127);encoded png,jpg;
  assert(stbi_write_png_to_func(output,&png,1920,1080,4,pixels.data(),1920*4));
- assert(!cover_decode_allowed(png.data.data(),png.data.size()));assert(wallpaper_allowed(png.data.data(),png.data.size()));
+ assert(wallpaper_allowed(png.data.data(),png.data.size()));
  selection=folder+"/fullhd.PNG";write_bytes(selection,png.data);choose_wallpaper();
  assert(applied==1 && saves==1 && cfg.ui_background==3 && last_w==1920 && last_h==1080 && !messages);
  std::vector<unsigned char> old=read_bytes(folder+"/home-wallpaper.png");assert(old==png.data);
@@ -56,6 +101,26 @@ int main(){
  assert(aurora_path_image_name("a.PNG") && aurora_path_image_name("a.Jpg") && aurora_path_image_name("a.JPEG"));
  assert(!aurora_path_image_name("a.xex") && !aurora_path_image_name("a.png.exe"));assert(aurora_path_xex_name("default.xex"));
  fail_config=true;selection=folder+"/fullhd.PNG";choose_wallpaper();assert(applied==3 && messages==5);fail_config=false;
+ wallpaper_load_start();
+ assert(!wallpaper_load_poll() && joins==0 && prepared_count==0 && published_count==0);
+ finish_worker();
+ assert(prepared_count==1 && published_count==0);
+ assert(wallpaper_load_poll() && joins==1 && published_count==1);
+ assert(!wallpaper_load_poll() && published_count==1);
+
+ wallpaper_load_start();
+ finish_worker();
+ choose_wallpaper();
+ assert(!wallpaper_load_poll() && joins==2 && prepared_count==2 && published_count==1);
+
+ wallpaper_load_start();
+ wallpaper_load_stop();
+ assert(joins==3 && !wallpaper_job.pixels && !wallpaper_load_poll());
+
+ fail_thread=true;
+ wallpaper_load_start();
+ assert(wallpaper_load_poll() && published_count==2);
+ puts("PASS: wallpaper startup never joins a pending worker; the prepared image is applied once, stays behind a manual selection, and is freed on exit");
  assert(storage_recoverable_name("home-wallpaper.png"));std::filesystem::remove_all(folder);
  puts("PASS: actual wallpaper selection, Full HD PNG/JPEG, restart decode, previous backup, cancelled/invalid/oversize/OOM/write failure, image filters and XEX compatibility");
 }

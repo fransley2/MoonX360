@@ -131,6 +131,16 @@ static void XMemCpy(void *dst,const void *src,size_t n) {
 /* ACTUAL_UPLOAD */
 static void gfx_wait_fence(D3DDevice *d,DWORD f){d->BlockOnFence(f);}
 static uint64_t gfx_texture_allocation_bytes(D3DTexture *t){return ((uint64_t)t->pitch*t->height+4095)&~(uint64_t)4095;}
+struct shared_video_frame {
+    D3DTexture *textures[3];
+    unsigned refs,writebacks,invalidations;
+};
+static void shared_video_retain(shared_video_frame *f){assert(f->refs);f->refs++;}
+static void shared_video_release(shared_video_frame *f){assert(f->refs);f->refs--;}
+static void shared_video_writeback(shared_video_frame *f){assert(f->refs && !owned);f->writebacks++;}
+static void shared_video_invalidate(D3DDevice *d,shared_video_frame *f){assert(d==&device && owned && f->refs);f->invalidations++;}
+static D3DTexture *shared_video_texture(shared_video_frame *f,int plane){assert(f->refs);return f->textures[plane];}
+int cached_video_publish_picture(const BYTE *const planes[3],const int pitches[3],struct gfx_copy_cost *cost,uint64_t picture,shared_video_frame *shared=NULL);
 /* ACTUAL_MODULE */
 enum {PIPE_AUTO,PIPE_CACHED,PIPE_LEGACY,PIPE_SWITCHING,PIPE_DISABLED};
 enum {TIME_FRAME_COPY,TIME_TEXTURE_LOCK,TIME_TEXTURE_COPY,TIME_GPU_SUBMIT,TIME_PRESENT_WAIT};
@@ -138,7 +148,7 @@ enum {GFX_SHADER_YUV_FAST=1,GFX_SHADER_YUV_QUALITY=2,GFX_SHADER_CRT_CLARITY=4,GF
 static int active_pipeline;
 static video_options options;
 static struct { int capture_yuv; } h264_diagnostic;
-static bool yuv_upload_compared;
+static bool yuv_upload_compared,shared_frame_logged;
 static video_stats stats;
 static unsigned gpu_slot_starvation,cached_failovers,legacy_publishes,event_count,legacy_creates;
 static bool legacy_ok=true;
@@ -155,6 +165,10 @@ struct present_trace_entry {uint64_t start_us,return_us;uint32_t serial,frame;ui
 static present_trace_entry present_trace[64];
 static uint32_t present_trace_next,present_trace_count;
 struct AVFrame { BYTE *data[3];int linesize[3];int64_t reordered_opaque;int key_frame; };
+enum { SHARED_FALLBACK_NOT_USER, SHARED_FALLBACK_NOT_PHYSICAL, SHARED_FALLBACK_SIZE, SHARED_FALLBACK_LAYOUT,
+       SHARED_FALLBACK_REASONS };
+static uint32_t shared_direct_frames,shared_fallback_frames[SHARED_FALLBACK_REASONS+1];
+static shared_video_frame *shared_video_candidate(const AVFrame*,int *why=NULL) {if(why)*why=SHARED_FALLBACK_NOT_USER;return NULL;}
 static int frame_event;
 static LONG current_pipeline() { return active_pipeline; }
 static LONG InterlockedIncrement(volatile LONG *p) { return ++*p; }
@@ -522,6 +536,34 @@ int main() {
         cleanup();assert(waits==1 && releases==9);cleanup();
     }
     test_temporal_history();
+    {
+        reset();assert(cached_video_init(65,33));
+        shared_video_frame shared={};
+        shared.refs=1;
+        gfx_begin();
+        for(int k=0;k<3;k++) shared.textures[k]=new D3DTexture(32,24,true);
+        gfx_end();
+        unsigned copied=xmem_calls;
+        const BYTE *shared_planes[3]={f.data[0],f.data[1],f.data[2]};
+        assert(cached_video_publish_picture(shared_planes,f.linesize,NULL,0,&shared)>0);
+        assert(xmem_calls==copied && shared.refs==2 && shared.writebacks==1);
+        shared_video_release(&shared); // producer has returned the decoder's reference
+        gfx_begin();
+        slot=cached_video_take(planes,&discarded);
+        assert(slot>=0 && planes[0]==shared.textures[0] && shared.refs==1);
+        cached_video_sync_shared(&device,slot);
+        for(int k=0;k<3;k++)device.SetTexture(k,planes[k]);
+        device.Draw();
+        for(int k=0;k<3;k++)device.SetTexture(k,NULL);
+        fence=device.InsertFence();cached_video_submitted(slot,fence);
+        assert(shared.invalidations==1);
+        assert(cached_video_take(planes,&discarded)<0 && shared.refs==1);
+        device.BlockOnFence(fence);
+        assert(cached_video_take(planes,&discarded)<0 && shared.refs==0);
+        for(int k=0;k<3;k++)shared.textures[k]->Release();
+        gfx_end();cleanup();
+        puts("PASS: shared frame bypasses copy and stays retained until GPU fence completes.");
+    }
     // Point filter sets D3DTEXF_POINT during video draw and restores D3DTEXF_LINEAR afterwards;
     // Sharp-Bilinear engages Point-Y ONLY when 240p backbuffer presents 240p-class video, and falls back when unavailable.
     {

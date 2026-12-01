@@ -14,7 +14,7 @@ struct mdns_service {
 };
 struct mdns_address { char name[MDNS_NAME]; unsigned char ip[4]; bool valid; };
 struct mdns_state { struct mdns_service services[MDNS_MAX]; struct mdns_address addresses[MDNS_MAX]; };
-struct mdns_candidate { char ip[16]; unsigned short port; };
+struct mdns_candidate { char ip[16]; unsigned short port; char name[64]; };
 bool mdns_name(const unsigned char *packet,size_t size,size_t *offset,char *out,size_t capacity);
 bool mdns_parse(struct mdns_state *state,const unsigned char *packet,size_t size);
 int mdns_candidates(const struct mdns_state *state,struct mdns_candidate *out,int capacity);

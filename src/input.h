@@ -19,6 +19,7 @@ int input_poll(struct pad pads[MAX_PADS]);
 int input_menu_pressed(void);
 #ifdef _XBOX
 int input_connected_count(void);
+bool input_gamepad_submission_seen(void);
 #endif
 
 /* Starts/stops the coroutine that forwards controller state to the host. */

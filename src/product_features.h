@@ -22,12 +22,31 @@ static bool feature_checksum_read(const char *p,size_t bytes,unsigned *hash)
     }
     *hash=value;return true;
 }
+/* One UTF-8 code point, case-folded for the scripts the interface ships:
+ * ASCII, Latin-1 (ES/PT/FR/IT/DE), Latin Extended-A (Polish) and Cyrillic.
+ * Invalid bytes compare as themselves. */
+static unsigned feature_fold_next(const unsigned char **s)
+{
+    const unsigned char *p=*s;unsigned cp=p[0];int n=1;
+    if(p[0]>=0xC2 && p[0]<0xE0 && (p[1]&0xC0)==0x80){cp=((p[0]&0x1Fu)<<6)|(p[1]&0x3Fu);n=2;}
+    else if(p[0]>=0xE0 && p[0]<0xF0 && (p[1]&0xC0)==0x80 && (p[2]&0xC0)==0x80){cp=((p[0]&0x0Fu)<<12)|((p[1]&0x3Fu)<<6)|(p[2]&0x3Fu);n=3;}
+    *s=p+n;
+    if(cp>='A' && cp<='Z')return cp+32;
+    if(cp>=0xC0 && cp<=0xDE && cp!=0xD7)return cp+32;                     /* À..Þ */
+    if((cp>=0x100 && cp<=0x137 && !(cp&1)) || (cp>=0x14A && cp<=0x177 && !(cp&1)))return cp+1;
+    if((cp>=0x139 && cp<=0x148 && (cp&1)) || (cp>=0x179 && cp<=0x17E && (cp&1)))return cp+1; /* Ł Ń Ź Ż */
+    if(cp>=0x410 && cp<=0x42F)return cp+32;                                /* А..Я */
+    if(cp>=0x400 && cp<=0x40F)return cp+80;                                /* Ё and friends */
+    return cp;
+}
+/* Case-insensitive substring search; game names in Cyrillic or Polish match too. */
 static bool feature_search(const char *text,const char *query)
 {
     if(!*query)return true;
-    for(;*text;text++) {
-        const unsigned char *a=(const unsigned char*)text,*b=(const unsigned char*)query;
-        while(*a && *b) {unsigned x=*a++,y=*b++;if(x>='A'&&x<='Z')x+=32;if(y>='A'&&y<='Z')y+=32;if(x!=y)break;if(!*b)return true;}
+    for(const unsigned char *start=(const unsigned char*)text;*start;) {
+        const unsigned char *a=start,*b=(const unsigned char*)query;
+        while(*a && *b) {if(feature_fold_next(&a)!=feature_fold_next(&b))break;if(!*b)return true;}
+        feature_fold_next(&start); /* advance one whole code point */
     }
     return false;
 }

@@ -62,7 +62,7 @@ int main(){
     assert(console_link_effective_packet_size(1200,15000,CONSOLE_LINK_WIRED)==1200);
     assert(console_link_effective_packet_size(1024,15000,CONSOLE_LINK_WIRELESS)==1024);
     assert(console_link_effective_packet_size(768,4000,CONSOLE_LINK_WIRELESS)==768);
-    assert(binding_profile_valid("factory:10") && binding_profile_valid("factory:11") && binding_profile_valid("factory:12") && binding_profile_valid("factory:13") && !binding_profile_valid("factory:14") && !binding_profile_valid("factory::") && !binding_profile_valid("factory:01"));
+    assert(binding_profile_valid("factory:10") && binding_profile_valid("factory:11") && binding_profile_valid("factory:12") && binding_profile_valid("factory:13") && binding_profile_valid("factory:14") && binding_profile_valid("factory:15") && !binding_profile_valid("factory:16") && !binding_profile_valid("factory::") && !binding_profile_valid("factory:01"));
     config crt,retro;config_defaults(&crt);config_select_factory(&crt,CONFIG_PROFILE_CRT_DISPLAY);
     assert(config_crt_profile(&crt) && !config_is_crt_retro(&crt) && crt.width==640 && crt.height==480 && crt.fps==60 && crt.bitrate_kbps==3000 && !crt.fast_decode && !crt.vsync);
     config_defaults(&retro);config_select_factory(&retro,CONFIG_PROFILE_CRT_RETRO_240P);

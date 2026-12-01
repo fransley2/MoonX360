@@ -47,7 +47,7 @@ COMMON = ["/nologo", "/c"] + OPTIMIZATION + ["/Oi", "/GF", "/Gy", "/MT", "/W3", 
 
 # Our VMX functions (xdk/ffmpeg_xbox), built into avcodec.lib.
 XBOX_DSP = os.path.abspath(os.environ.get("XDK_FFMPEG_XBOX_DIR", os.path.join(ROOT, "ffmpeg_xbox")))
-EXTRA_SOURCES = {"avcodec": [os.path.join(XBOX_DSP, "h264_vmx.c")]}
+EXTRA_SOURCES = {"avcodec": [os.path.join(XBOX_DSP, p) for p in ("h264_vmx.c","mpeg2_vmx.cpp")]}
 VMX_AB_EXPERIMENT=os.environ.get('XDK_VMX_AB_EXPERIMENT','0')
 if VMX_AB_EXPERIMENT not in ('0','1'):raise SystemExit('XDK_VMX_AB_EXPERIMENT must be 0 or 1')
 COMMON += ['/D','XDK_VMX_AB_EXPERIMENT='+VMX_AB_EXPERIMENT]
@@ -186,7 +186,7 @@ def build(name):
             scheduler_stamp=(stamp_path,signature)
             jobs.append((compiled,obj,unit_flags))
         else:
-            jobs.append((src, obj, flags))
+            jobs.append((src, obj, flags + ["/TP","/D","__STDC_CONSTANT_MACROS"] if src.endswith(".cpp") else flags))
         objs.append(obj)
 
     failed = 0

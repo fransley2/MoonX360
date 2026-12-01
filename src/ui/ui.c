@@ -12,6 +12,10 @@
 #include "../ui_layout_geometry.h"
 #include "../input.h"
 #include "../settings_layout.h"
+#include "host_hub.h"
+#include "hub_background.h"
+#include "library_view.h"
+#include "actions.h"
 
 /* The same layout emits GPU commands on XDK and pixels in the host preview. */
 #define cv_fill ui_fill
@@ -33,15 +37,17 @@
 
 /* ------------------------------------------------------------ theme (Design System tokens) */
 
-#define C_BG_TOP     DS_BG_TOP
-#define C_BG_BOTTOM  DS_BG_BASE
-#define C_ACCENT     theme_accent
-#define C_CARD       DS_BG_SURFACE
+/* Runtime palette: every screen reads the active theme. Classic maps to the
+ * exact legacy DS_* values, so its rendering is unchanged. */
+#define C_BG_TOP     pal.bg_top
+#define C_BG_BOTTOM  pal.bg_base
+#define C_ACCENT     pal.accent
+#define C_CARD       pal.surface
 #define C_CARD_SEL   theme_selection
-#define C_BORDER     DS_BORDER_SUBTLE
-#define C_TEXT       DS_TEXT_PRIMARY
-#define C_TEXT_DIM   DS_TEXT_SECONDARY
-#define C_TEXT_FAINT DS_TEXT_MUTED
+#define C_BORDER     pal.border
+#define C_TEXT       pal.text
+#define C_TEXT_DIM   pal.text_secondary
+#define C_TEXT_FAINT pal.text_muted
 #define C_GREEN      DS_STATUS_OK
 #define C_YELLOW     DS_STATUS_WARN
 #define C_RED        DS_STATUS_ERROR
@@ -52,6 +58,15 @@
 #define C_SHADOW     ARGB(150, 0, 0, 0)
 
 static uint32_t theme_accent=HEX(0x72C840),theme_selection=HEX(0x233829);
+static struct ds_theme pal={DS_BG_BASE,DS_BG_TOP,DS_BG_SURFACE,DS_BG_ELEVATED,DS_BG_SCRIM,DS_BORDER_SUBTLE,DS_BORDER_STRONG,
+    DS_TEXT_PRIMARY,DS_TEXT_SECONDARY,DS_TEXT_MUTED,0xFF72C840u,DS_BG_BASE,0xFF72C840u,(0x72C840u|(96u<<24)),
+    DS_STATUS_OK,DS_STATUS_WARN,DS_STATUS_ERROR,DS_TEXT_MUTED};
+static int ui_theme_id=DS_THEME_CLASSIC;
+static bool shell_on(void);static struct ds_ctx shell_ctx(struct ui_frame *frame,canvas_t *target);
+static struct library_view lib_view;static bool lib_view_ready;
+static bool library_modern(void){return lib_view_ready && lib_view.layout!=LIBRARY_CLASSIC;}
+static bool frame_crt;
+static int shell_net_state=1;static char shell_net_text[64];static uint32_t shell_now;
 static int theme_background_id,theme_accent_id;
 static int stream_menu_style,mouse_hud_mode;
 void ui_set_stream_hud(int style,int hud){stream_menu_style=style==1?1:0;mouse_hud_mode=hud>=0 && hud<3?hud:0;}
@@ -68,24 +83,23 @@ static canvas_t main_cache;
 static bool main_cache_valid,main_cache_gpu;
 static uint64_t main_cache_key;
 static int ui_language;
-#include "quick_translations.h"
-const char *ui_translate(const char *english)
+/* One catalog for every screen, Quick Menu included: the effective language's
+ * column, or the English key when that entry is missing or empty. */
+const char *ui_catalog_lookup(int language,const char *english)
 {
     if(!english)return "";
-    if(!ui_language)return english;
+    if(language<=CONFIG_LANGUAGE_ENGLISH || language>=CONFIG_LANGUAGE_COUNT)return english;
     int lo=0,hi=(int)(sizeof(ui_translations)/sizeof(ui_translations[0]))-1;
     while(lo<=hi){int m=(lo+hi)/2,c=strcmp(english,ui_translations[m].en);
-        if(!c){const char *translated=ui_language==CONFIG_LANGUAGE_PT_BR?ui_translations[m].pt_br:ui_translations[m].es;
+        if(!c){const char *translated=ui_translations[m].tr[language-1];
             return translated && *translated?translated:english;}
         if(c<0)hi=m-1;else lo=m+1;}
-    for(size_t i=0;i<sizeof(quick_translations)/sizeof(quick_translations[0]);i++)
-        if(!strcmp(english,quick_translations[i].en))
-            return ui_language==CONFIG_LANGUAGE_PT_BR?quick_translations[i].pt_br:quick_translations[i].es;
     return english;
 }
+const char *ui_translate(const char *english){return ui_catalog_lookup(ui_language,english);}
 void ui_set_language(int language)
 {
-    ui_language=language>=0 && language<CONFIG_LANGUAGE_COUNT?language:CONFIG_LANGUAGE_ENGLISH;
+    ui_language=ui_language_is_manual(language)?language:CONFIG_LANGUAGE_ENGLISH;
     ui_drop_main_cache();
 }
 int ui_get_language(void){return ui_language;}
@@ -99,7 +113,7 @@ void ui_set_settings_context(int page,int category)
     if(page>=0)ui_set_page(page);
 }
 void ui_set_page(int page) {int next=page>=0&&page<UI_PAGE_COUNT?page:UI_HOME;
-    if(next!=active_page){ui_transition_begin();if(next!=UI_HOME){home_wall_previous=-1;ui_home_cancel_prepare();}}active_page=next;}
+    if(next!=active_page && next!=UI_HOME){home_wall_previous=-1;ui_home_cancel_prepare();}active_page=next;}
 
 static char location_parts[8][80];
 static bool location_raw[8];
@@ -153,6 +167,12 @@ void ui_set_exit_shortcut(int choice)
  * per-frame animation, blur, or extra full-screen texture. */
 static void theme_background(canvas_t *target)
 {
+    if(shell_on()) {
+        /* Same layered background as the Host Hub (no accent glow). */
+        struct ui_frame frame;struct ds_ctx d=shell_ctx(&frame,target);
+        hub_background_draw(&d,0,0,0,NULL);
+        return;
+    }
     cv_vgradient(target,0,0,target->w,target->h,HEX(0x172B35),C_BG_BOTTOM);
     if(theme_background_id==2)return;
     bool midnight=theme_background_id==1;
@@ -168,7 +188,32 @@ static void draw_background(void)
     theme_background(&bg);
 }
 
-uint32_t ui_theme_accent(void){return theme_accent;}
+uint32_t ui_theme_accent(void){return pal.accent;}
+static bool shell_on(void){return ui_theme_id!=DS_THEME_CLASSIC;}
+static void pal_refresh(void)
+{
+    pal=ds_theme_make(ui_theme_id,theme_accent_id);
+    if(!shell_on()){pal.accent=pal.focus=theme_accent;theme_selection=theme_accent_id?cv_mix(pal.surface,theme_accent,34):HEX(0x233829);}
+    else theme_selection=cv_mix(pal.surface,pal.accent,40);
+}
+void ui_set_theme(int theme)
+{
+    if(theme<0 || theme>=DS_THEME_COUNT)theme=DS_THEME_CLASSIC;
+    if(theme==ui_theme_id)return;
+    ui_theme_id=theme;pal_refresh();ui_drop_main_cache();
+    if(bg.px)cv_free(&bg);
+}
+int ui_get_theme(void){return ui_theme_id;}
+void ui_set_shell_status(int network_state,const char *text,uint32_t now)
+{
+    shell_net_state=network_state;shell_now=now;
+    snprintf(shell_net_text,sizeof(shell_net_text),"%s",text?text:"");
+}
+static struct ds_ctx shell_ctx(struct ui_frame *frame,canvas_t *target)
+{
+    ui_hub_frame(frame,frame_crt);
+    return ds_ctx_make_scaled(target,&pal,frame,shell_now,s);
+}
 void ui_set_appearance(int background,int accent)
 {
     static const uint32_t colors[]={0xFF72C840,0xFF70B8FF,0xFFE1B458,0xFFB69CF0};
@@ -180,7 +225,7 @@ void ui_set_appearance(int background,int accent)
         for(int i=0;i<128*128;i++)theme_icon[i]=(moonx360_icon[i]&0xFF000000u)|(theme_accent&0xFFFFFFu);
     }
     theme_background_id=background;theme_accent_id=accent;
-    theme_selection=accent?cv_mix(C_CARD,theme_accent,34):HEX(0x233829);
+    pal_refresh();
     ui_drop_main_cache();
     if(bg.px)cv_free(&bg); /* CPU fallback regenerates once on its next redraw. */
 }
@@ -293,10 +338,24 @@ static void rrect(float x, float y, float w, float h, float r, uint32_t c)
     cv_rrect(&cv, S(x), S(y), S(w), S(h), S(r), c);
 }
 
+static void shell_row(float x,float y,float w,float h,bool on);
 static void card(float x, float y, float w, float h, float r, bool selected)
 {
+    if(shell_on()){(void)r;shell_row(x,y,w,h,selected);return;}
     rrect(x,y,w,h,r,selected?C_CARD_SEL:C_CARD);
     cv_rrect_outline(&cv,S(x),S(y),S(w),S(h),S(r),S(selected?UI_FOCUS_BORDER:1),selected?C_ACCENT:WITH_ALPHA(C_BORDER,100));
+}
+
+/* Design-system row: translucent surface, hairline border; focused rows get
+ * the elevated surface, accent side bar and the theme focus ring. */
+static void shell_row(float x,float y,float w,float h,bool on)
+{
+    float r=DS_RADIUS_LG;
+    rrect(x,y,w,h,r,on?WITH_ALPHA(pal.elevated,235):WITH_ALPHA(pal.surface,150));
+    if(on){
+        cv_rrect_outline(&cv,S(x-2),S(y-2),S(w+4),S(h+4),S(r+2),S(DS_FOCUS_BORDER),pal.focus);
+        rrect(x+6,y+h*0.22f,4,h*0.56f,2,pal.accent);
+    } else cv_rrect_outline(&cv,S(x),S(y),S(w),S(h),S(r),S(1),WITH_ALPHA(pal.border,140));
 }
 
 static uint32_t state_color(int state)
@@ -459,51 +518,50 @@ static void spinner(float cx, float cy, float r, uint32_t t_ms)
 
 struct hint { const char *button; const char *label; };
 
-static void keycap(float x, float baseline, const char *button, float *out_w)
+/* One legacy key glyph; draw=false only measures (footer layout uses the
+ * exact width it will draw). */
+static float keycap_token(float x, float baseline, const char *button, bool draw)
 {
-    if(!strcmp(button,"LB/RB") || !strcmp(button,"LB / RB")) {
-        ui_button(&cv,"LB",SI(x),SI(baseline-22),SI(35),SI(28));
-        ui_button(&cv,"RB",SI(x+38),SI(baseline-22),SI(35),SI(28));
-        *out_w=73.0f;return;
+    int aw=ui_button_atlas_width(button);
+    if(aw>0) {
+        float bw=aw>32?35.0f:28.0f;
+        if(draw)ui_button(&cv,button,SI(x),SI(baseline-22),SI(bw),SI(28));
+        return bw;
     }
-    if(!strcmp(button,"LT/RT") || !strcmp(button,"LT / RT")) {
-        ui_button(&cv,"LT",SI(x),SI(baseline-22),SI(35),SI(28));
-        ui_button(&cv,"RT",SI(x+38),SI(baseline-22),SI(35),SI(28));
-        *out_w=73.0f;return;
-    }
-    if(!strcmp(button,"X Y")) {
-        ui_button(&cv,"X",SI(x),SI(baseline-22),SI(28),SI(28));
-        ui_button(&cv,"Y",SI(x+31),SI(baseline-22),SI(28),SI(28));
-        *out_w=59.0f;return;
-    }
-    if(!strcmp(button,"Back + L3")) {
-        ui_button(&cv,"Back",SI(x),SI(baseline-22),SI(28),SI(28));
-        text(FONT_BOLD,14,x+31,baseline-2,C_TEXT_DIM,"+");
-        ui_button(&cv,"L3",SI(x+44),SI(baseline-22),SI(28),SI(28));
-        *out_w=72.0f;return;
-    }
-    bool shoulder=!strcmp(button,"LB") || !strcmp(button,"RB") || !strcmp(button,"LT") || !strcmp(button,"RT");
-    int bw=shoulder?35:28;
-    if(ui_button(&cv,button,SI(x),SI(baseline-22),SI(bw),SI(28))) {*out_w=(float)bw;return;}
-    uint32_t color = 0;
-    float cy = baseline - 6;
-
-    if (!strcmp(button, "A")) color = C_BTN_A;
-    else if (!strcmp(button, "B")) color = C_BTN_B;
-    else if (!strcmp(button, "X")) color = C_BTN_X;
-    else if (!strcmp(button, "Y")) color = C_BTN_Y;
-
-    if (color) {
-        cv_circle(&cv, S(x + 13), S(cy), S(13), color);
-        text_center(FONT_BOLD, 15, x + 13, cy + 5.5f, HEX(0xFFFFFF), button);
-        *out_w = 26;
-    } else {
-        button=ui_translate(button);
-        float w = text_w(FONT_BOLD, 13, button) + 16;
+    button=ui_translate(button);
+    float w = text_w(FONT_BOLD, 13, button) + 16, cy = baseline - 6;
+    if(draw) {
         rrect(x, cy - 12, w, 24, DS_RADIUS_MD, HEX(0x2C3646));
         text_center(FONT_BOLD, 13, x + w / 2, cy + 4.5f, C_TEXT, button);
-        *out_w = w;
     }
+    return w;
+}
+/* Atlas names ("Left / Right") or composites ("LB/RB", "X Y", "Back + L3"). */
+static float keycap_ex(float x, float baseline, const char *button, bool draw)
+{
+    char buf[48];char *p,*start;float w=0;int n=0;bool plus=false;
+    if(ui_button_atlas_width(button)>0 || strlen(button)>=sizeof(buf))return keycap_token(x,baseline,button,draw);
+    memcpy(buf,button,strlen(button)+1);
+    for(p=start=buf;;p++) {
+        bool end=!*p,sep=end || *p=='/' || *p=='+' || *p==' ';
+        if(!sep)continue;
+        if(*p=='+')plus=true;
+        if(p>start) {
+            char saved=*p;*p=0;
+            if(n) {
+                if(plus){if(draw)text(FONT_BOLD,14,x+w+3,baseline-2,C_TEXT_DIM,"+");w+=16;}
+                else w+=3;
+            }
+            w+=keycap_token(x+w,baseline,start,draw);n++;plus=false;*p=saved;
+        }
+        if(end)break;
+        start=p+1;
+    }
+    return w;
+}
+static void keycap(float x, float baseline, const char *button, float *out_w)
+{
+    *out_w=keycap_ex(x,baseline,button,true);
 }
 
 /* ---- Non-blocking Toast notification component ---- */
@@ -571,43 +629,98 @@ static void draw_toast(void)
     text_fit(FONT_BOLD, 16, bx + 18, by + 28, bw - 32, WITH_ALPHA(C_TEXT, a_fg), ui_toast.text);
 }
 
+static void draw_toast(void);
 static void footer(const struct hint *hints, int n, const char *right)
 {
-    float x = UI_SAFE_X, y = H - 27;
-    float right_edge = W - UI_SAFE_X;
-    float right_reserve = right ? text_w(FONT_REGULAR, 15, right) + 24.0f : 0.0f;
-    float max_x = right_edge - right_reserve;
-    float total_w = 0.0f, gap = 28.0f, font_sz = 17.0f;
-    int i;
-
-    for (i = 0; i < n; i++) {
-        const char *lbl = ui_translate(hints[i].label);
-        total_w += 26.0f + strlen(hints[i].button) * 8.0f + 9.0f + text_w(FONT_REGULAR, font_sz, lbl) + (i + 1 < n ? gap : 0.0f);
+    if(shell_on()) {
+        struct ui_frame frame;struct ds_ctx d=shell_ctx(&frame,&cv);
+        const char *buttons[8],*labels[8];int count=n<8?n:8;
+        for(int i=0;i<count;i++){buttons[i]=hints[i].button;labels[i]=hints[i].label;}
+        ds_hint_bar_aux(&d,buttons,labels,count,right);
+        draw_toast();
+        return;
     }
-    if (UI_SAFE_X + total_w > max_x && n > 1) {
-        gap = 16.0f;
-        font_sz = 15.0f;
+    /* Classic theme: same measured layout and safe area as the shell footer.
+     * Keys and localized labels are measured exactly; optional hints drop
+     * from the end before confirm/back/cancel ever do. */
+    struct ui_frame frame;ui_hub_frame(&frame,frame_crt);
+    /* Classic content sits on the UI_SAFE_X gutter; align with it, never
+     * outside the frame's safe area (CRT / user safe margin). */
+    float left=(float)frame.safe.x,right_edge=(float)(frame.safe.x+frame.safe.w);
+    if(left<UI_SAFE_X)left=UI_SAFE_X;
+    if(right_edge>W-UI_SAFE_X)right_edge=W-UI_SAFE_X;
+    float y=(float)(frame.safe.y+frame.safe.h)-3.0f; /* 16:9: H-27, as before */
+    float font_sz=17.0f; /* 4:3 shares the 16:9 physical scale: never smaller */
+    float right_reserve=0.0f;
+    int widths[DS_HINT_MAX],gap_i,i,count=n<DS_HINT_MAX?n:DS_HINT_MAX;
+    bool essential[DS_HINT_MAX],keep[DS_HINT_MAX];
+    float label_max=0.0f;
+    if(right && right[0]) {
+        float rw=text_w(FONT_REGULAR,15,right),cap=(right_edge-left)/(frame.narrow?3.0f:4.0f);
+        right_reserve=(rw<cap?rw:cap)+24.0f;
+    }
+    float avail=right_edge-left-right_reserve;
+    for(i=0;i<count;i++) {
+        widths[i]=(int)(keycap_ex(0,0,hints[i].button,false)+9.0f+text_w(FONT_REGULAR,font_sz,ui_translate(hints[i].label))+0.999f);
+        essential[i]=ds_hint_essential(hints[i].button,hints[i].label);
+    }
+    int total=ds_hint_fit(widths,essential,count,(int)avail,28,14,keep,&gap_i);
+    if(total>(int)avail && font_sz>15.0f) {
+        font_sz=15.0f;
+        for(i=0;i<count;i++)widths[i]=(int)(keycap_ex(0,0,hints[i].button,false)+9.0f+text_w(FONT_REGULAR,font_sz,ui_translate(hints[i].label))+0.999f);
+        total=ds_hint_fit(widths,essential,count,(int)avail,28,14,keep,&gap_i);
+    }
+    if(total>(int)avail) {
+        int kept=0;float keys=0;
+        for(i=0;i<count;i++)if(keep[i]){kept++;keys+=keycap_ex(0,0,hints[i].button,false)+9.0f;}
+        label_max=kept?(avail-keys-(float)gap_i*(float)(kept-1))/(float)kept:0;
+        if(label_max<24.0f)label_max=24.0f;
     }
 
-    cv_fill(&cv,0,SI(H-56),cv.w,SI(56),DS_BG_FOOTER);
-    cv_fill(&cv, 0, SI(H - 56), cv.w, 1, WITH_ALPHA(C_BORDER, 140));
-    for (i = 0; i < n; i++) {
+    cv_fill(&cv,0,SI(y-29),cv.w,cv.h-SI(y-29),DS_BG_FOOTER);
+    cv_fill(&cv, 0, SI(y-29), cv.w, 1, WITH_ALPHA(C_BORDER, 140));
+    float x=left;
+    for (i = 0; i < count; i++) {
+        if(!keep[i])continue;
         const char *lbl = ui_translate(hints[i].label);
         float lw = text_w(FONT_REGULAR, font_sz, lbl);
-        float kw;
-        if (i > 0 && x + 40.0f + lw > max_x) break;
-        keycap(x, y, hints[i].button, &kw);
-        x += kw + 9;
-        text(FONT_REGULAR, font_sz, x, y, C_TEXT_DIM, lbl);
-        x += lw + gap;
+        if(label_max>0 && lw>label_max)lw=label_max;
+        x += keycap_ex(x, y, hints[i].button, true) + 9;
+        text_fit(FONT_REGULAR, font_sz, x, y, lw, C_TEXT_DIM, lbl);
+        x += lw + (float)gap_i;
     }
-    if (right)
-        text_right(FONT_REGULAR, 15, W - UI_SAFE_X, y, C_TEXT_FAINT, right);
+    if (right && right[0])
+        text_fit(FONT_REGULAR, 15, right_edge-(right_reserve-24.0f), y, right_reserve-24.0f, C_TEXT_FAINT, right);
     draw_toast();
 }
 
+static const uint32_t theme_icon_ready(void)
+{
+    static bool icon_tinted;bool empty=true;
+    for(int i=0;i<128*128 && empty;i+=61)if(theme_icon[i]>>24)empty=false;
+    if(!icon_tinted && empty && (icon_tinted=true)) /* never tinted yet (default accent) */
+        for(int i=0;i<128*128;i++)theme_icon[i]=(moonx360_icon[i]&0xFF000000u)|(theme_accent&0xFFFFFFu);
+    return 0;
+}
+static void shell_header(const struct ui_host *host)
+{
+    struct ui_frame frame;struct ds_ctx d=shell_ctx(&frame,&cv);
+    struct ds_shell_status st;char label[160],clock_text[8]="";
+    time_t stamp=time(NULL);
+    if(stamp>0){struct tm *clock=localtime(&stamp);if(clock)snprintf(clock_text,sizeof(clock_text),"%02d:%02d",clock->tm_hour,clock->tm_min);}
+    st.network_state=shell_net_state;st.clock=clock_text[0]?clock_text:NULL;
+    st.status_text=shell_net_text;
+    if(host && host->state!=HOST_UNKNOWN) {
+        snprintf(label,sizeof(label),"%s  \xC2\xB7  %s",host->name && host->name[0]?host->name:ui_translate("Your streaming PC"),state_text(host->state));
+        st.status_text=label;
+    }
+    st.brand=theme_icon;st.brand_size=128;st.brand_generation=theme_generation;theme_icon_ready();
+    ds_shell_brand_status(&d,&st);
+}
+static float top_nav_offset(void);
 static void header(const struct ui_host *host)
 {
+    if(shell_on()){shell_header(host);return;}
     moon_logo(84, 56, 20);
     text(FONT_BOLD, 23, 116, 58, C_TEXT, ui_translate("MoonX360"));
     if (host) {
@@ -618,7 +731,12 @@ static void header(const struct ui_host *host)
             snprintf(label, sizeof(label), "%s  \xC2\xB7  %s",
                      host->name && host->name[0] ? host->name : ui_translate("Your streaming PC"), state_text(host->state));
         cv_circle(&cv,S(122),S(77),S(4),state_color(host->state));
-        text_fit(FONT_REGULAR,15,134,82,250,C_TEXT_DIM,label);
+        /* 4:3 (W=960) keeps the nav pill on this row: stop before it so a long
+         * PC name never runs under the page icons. */
+        {float label_w=250.0f,nav_left=W/2-214.0f;
+         if(top_nav_offset()==0.0f && 134.0f+label_w>nav_left-12.0f)label_w=nav_left-12.0f-134.0f;
+         if(label_w<80.0f)label_w=80.0f;
+         text_fit(FONT_REGULAR,15,134,82,label_w,C_TEXT_DIM,label);}
     }
     time_t stamp=time(NULL);
     if(stamp>0){struct tm *clock=localtime(&stamp);if(clock){char label[16];
@@ -647,9 +765,28 @@ static void begin_frame(void)
 
 static float top_nav_offset(void){return W<960.0f?40.0f:0.0f;}
 
+static bool merged_hosts;
+void ui_set_merged_hosts(bool merged)
+{
+    if(merged_hosts==merged)return;
+    merged_hosts=merged;
+    ui_drop_main_cache();
+}
 static void top_nav(int focus,int active)
 {
     static const char *names[]={"Home","Library","Computers","Settings"};
+    if(shell_on()) {
+        struct ui_frame frame;struct ds_ctx d=shell_ctx(&frame,&cv);
+        if(merged_hosts){
+            /* Home and Computers are one PCs screen. */
+            static const char *merged[]={"PCs","Library","Settings"};
+            int map[4]={0,1,0,2};
+            ds_tab_strip(&d,merged,3,active>=0&&active<4?map[active]:-1,focus>=0&&focus<4?map[focus]:-1);
+            return;
+        }
+        ds_tab_strip(&d,names,4,active,focus);
+        return;
+    }
     float dy=top_nav_offset();
     rrect(W/2-214,48+dy,428,50,8,ARGB(145,12,16,20));
     cv_rrect_outline(&cv,S(W/2-214),S(48+dy),S(428),S(50),S(8),S(1),WITH_ALPHA(C_BORDER,90));
@@ -663,11 +800,12 @@ static void top_nav(int focus,int active)
         else if(i==2)icon(ICON_MONITOR,cx,73+dy,14,color);
         else icon(ICON_GEAR,cx,73+dy,14,color);
         if(i==focus)text_center(FONT_BOLD,14,cx,116+dy,C_TEXT,ui_translate(names[i]));
-        else if(i==active)cv_fill(&cv,SI(cx-10),SI(101+dy),SI(20),SI(2),C_ACCENT);
+        else if(i==active)ui_tab_indicator(&cv,0,SI(cx-10),SI(101+dy),SI(20),SI(2),0,C_ACCENT);
     }
 }
 static void nav_shoulders(void)
 {
+    if(shell_on())return; /* the shell hint bar names LB/RB instead */
     bool narrow=top_nav_offset()>0;
     float y=narrow?101.0f:97.0f;
     ui_button(&cv,"LB",SI(narrow?UI_SAFE_X:W-140),SI(y),SI(35),SI(26));
@@ -767,6 +905,7 @@ static void splash_background(float t_sec, bool motion, float amount)
     cv_unclip(&cv);
     ui_draw_begin(&cv);
     font_set_sink(&cv, ui_glyph);
+    if(shell_on()){theme_background(&cv);(void)t_sec;(void)motion;(void)amount;return;}
     cv_vgradient(&cv, 0, 0, cv.w, cv.h, HEX(0x172B35), C_BG_BOTTOM);
     if (theme_background_id != 2) {
         bool midnight = theme_background_id == 1;
@@ -836,14 +975,22 @@ static void splash_draw_title(float cx, float title_y, uint32_t elapsed, bool mo
     }
 }
 
-void ui_draw_splash(const char *status, uint32_t t_ms)
+static void draw_splash(const char *status, uint32_t t_ms, bool startup)
 {
+    if(ui_effects_enabled())hub_background_prepare(&pal,32); /* Home's textures, built during the splash */
+    bool splash_resumed = splash_started && t_ms >= splash_last_ms;
     if (!splash_started || t_ms < splash_last_ms) {
         splash_started = true;
         splash_start_ms = t_ms;
         splash_cur_status[0] = '\0';
         splash_prev_status[0] = '\0';
         splash_status_ms = t_ms;
+    }
+    /* Boot work between splash frames (file loading before the first task)
+     * pauses the timeline instead of making the animation jump ahead. */
+    if (splash_resumed && t_ms - splash_last_ms > 100u) {
+        uint32_t held = (uint32_t)(t_ms - splash_last_ms) - 33u;
+        splash_start_ms += held; splash_status_ms += held;
     }
     splash_last_ms = t_ms;
 
@@ -857,6 +1004,9 @@ void ui_draw_splash(const char *status, uint32_t t_ms)
 
     bool motion = ui_motion_enabled();
     uint32_t elapsed = (uint32_t)(t_ms - splash_start_ms);
+    /* The brief normal startup starts with the brand visible. The subtitle,
+     * progress line and status can still settle during the intro. */
+    if(startup)elapsed+=450u;
 
     float fade_in  = motion ? splash_out_cubic(splash_seg(elapsed,   0, 250)) : 1.0f;
     float p_glow   = motion ? splash_out_cubic(splash_seg(elapsed,   0, 650)) : 1.0f;
@@ -899,7 +1049,7 @@ void ui_draw_splash(const char *status, uint32_t t_ms)
         if (la) moon_logo_alpha(cx, cy, 54.0f * (0.80f + 0.20f * p_logo), la);
     }
 
-    splash_draw_title(cx, title_y, elapsed, motion, splash_alpha(fade_in, 255));
+    splash_draw_title(cx, title_y, elapsed, motion && !startup, splash_alpha(fade_in, 255));
 
     {
         unsigned sa = splash_alpha(p_sub * fade_in, 255);
@@ -940,6 +1090,16 @@ void ui_draw_splash(const char *status, uint32_t t_ms)
             spinner_alpha(cx, spin_y, 18.0f, t_ms, st);
         }
     }
+}
+
+void ui_draw_splash(const char *status, uint32_t t_ms)
+{
+    draw_splash(status,t_ms,false);
+}
+
+void ui_draw_startup_splash(const char *status, uint32_t t_ms)
+{
+    draw_splash(status,t_ms,true);
 }
 
 void ui_draw_splash_exit(float progress)
@@ -1234,11 +1394,30 @@ bool ui_home_prepare_cover(const char *host,const struct ui_app *app,uint32_t no
     snprintf(home_wall_host,sizeof(home_wall_host),"%s",host?host:"");
     home_wall_generation[home_wall_current]++;ui_drop_main_cache();return true;
 }
+static void prepare_user_wallpaper(const uint32_t *pixels,int width,int height,uint32_t *dst)
+{
+    int sx_tab[HOME_WALL_W],sx1_tab[HOME_WALL_W],fx_tab[HOME_WALL_W];
+    wall_scale_cover(pixels,width,height,dst,HOME_WALL_W,HOME_WALL_H,sx_tab,sx1_tab,fx_tab,230u);
+}
+
+uint32_t *ui_home_prepare_user_wallpaper(const uint32_t *pixels,int width,int height)
+{
+    if(!pixels || width<=0 || height<=0 || width>2048 || height>2048)return NULL;
+    uint32_t *prepared=(uint32_t*)malloc(sizeof(home_wall_user));
+    if(prepared)prepare_user_wallpaper(pixels,width,height,prepared);
+    return prepared;
+}
+
+void ui_home_apply_prepared_wallpaper(const uint32_t *prepared)
+{
+    memcpy(home_wall_user,prepared,sizeof(home_wall_user));
+    home_wall_generation[2]++;ui_drop_main_cache();
+}
+
 void ui_home_set_user_wallpaper(const uint32_t *pixels,int width,int height)
 {
     if(!pixels || width<=0 || height<=0 || width>2048 || height>2048)return;
-    static int sx_tab[HOME_WALL_W],sx1_tab[HOME_WALL_W],fx_tab[HOME_WALL_W];
-    wall_scale_cover(pixels,width,height,home_wall_user,HOME_WALL_W,HOME_WALL_H,sx_tab,sx1_tab,fx_tab,230u);
+    prepare_user_wallpaper(pixels,width,height,home_wall_user);
     home_wall_generation[2]++;ui_drop_main_cache();
 }
 static void home_wall_draw(int index,unsigned alpha)
@@ -1459,7 +1638,7 @@ void ui_draw_dashboard(const struct ui_host *host,const struct ui_menu_item *ite
         else if(main_cache.px){cv_copy(&main_cache,&cv);main_cache_valid=true;}
         else main_cache_valid=false;
     }
-    if(visible>0) {
+    if(visible>0 && (sel>=4 || !shell_on())) {
         float x,y,w,h;dashboard_rect(sel,recent,&x,&y,&w,&h);
         cv_rrect_outline(&cv,S(x-1),S(y-1),S(w+2),S(h+2),S(UI_CORNER),S(1),WITH_ALPHA(C_TEXT,120));
         cv_rrect_outline(&cv,S(x-4),S(y-4),S(w+8),S(h+8),S(UI_CORNER+1),S(UI_FOCUS_BORDER),C_ACCENT);
@@ -1474,6 +1653,26 @@ void ui_draw_main(const struct ui_host *host,const struct ui_menu_item *items,in
                   const char *console_ip,uint32_t t_ms)
 {
     (void)t_ms;ui_draw_dashboard(host,items,n,sel,console_ip,NULL);
+}
+
+/* CRT output widens every screen's safe area, not only the Host Hub's. */
+void ui_set_frame_crt(bool crt){frame_crt=crt;}
+void ui_hub_frame(struct ui_frame *out,bool crt)
+{
+    *out=ui_frame_make((int)(W+0.5f),(int)(H+0.5f),0,crt);
+}
+void ui_draw_host_hub(const struct host_hub *hub,struct hub_view *view,int theme,bool crt,uint32_t now)
+{
+    struct ui_frame frame;struct ds_theme palette;struct ds_ctx d;
+    perf_ui_begin();
+    cv_unclip(&cv);
+    ui_draw_begin(&cv);font_set_sink(&cv,ui_glyph);
+    ui_hub_frame(&frame,crt);
+    palette=ds_theme_make(theme,theme_accent_id);
+    d=ds_ctx_make_scaled(&cv,&palette,&frame,now,s);
+    theme_icon_ready();
+    view->brand=theme_icon;view->brand_size=128;view->brand_generation=theme_generation;
+    hub_draw(hub,view,&d);
 }
 
 void ui_draw_hosts(const struct ui_setting *rows,int n,int sel,int page,bool searching)
@@ -1551,13 +1750,17 @@ static void app_tile(const struct ui_app *a,float x,float y,bool on,int item,flo
         cv_rrect_outline(&cv,S(tx-5),S(ty-5),S(tw+10),S(th+10),S(UI_CORNER),S(UI_FOCUS_BORDER),C_ACCENT);
         ui_focus_mark(UI_LIBRARY,item);
     }
-    if(a->favorite){rrect(tx+tw-52,ty+10,42,24,4,C_YELLOW);text_center(FONT_BOLD,12,tx+tw-31,ty+27,C_BG_BOTTOM,ui_translate("FAV"));}
-    if(a->running){rrect(tx+10,ty+10,82,24,4,C_GREEN);text_center(FONT_BOLD,12,tx+51,ty+27,C_BG_BOTTOM,ui_translate("RUNNING"));}
+    /* Badges sized to their translated label (e.g. "IN ESECUZIONE"), within the tile. */
+    if(a->favorite){const char *fav=ui_translate("FAV");float bw=text_w(FONT_BOLD,12,fav)+14.0f;if(bw<42.0f)bw=42.0f;
+        rrect(tx+tw-10-bw,ty+10,bw,24,4,C_YELLOW);text_center(FONT_BOLD,12,tx+tw-10-bw*0.5f,ty+27,C_BG_BOTTOM,fav);}
+    if(a->running){const char *run=ui_translate("RUNNING");float bw=text_w(FONT_BOLD,12,run)+16.0f;if(bw<82.0f)bw=82.0f;if(bw>tw-20.0f)bw=tw-20.0f;
+        rrect(tx+10,ty+10,bw,24,4,C_GREEN);text_center(FONT_BOLD,12,tx+10+bw*0.5f,ty+27,C_BG_BOTTOM,run);}
 }
 static struct {float current,target,origin;uint32_t now,started;uint64_t context;bool active,known;} library_scroll;
 static struct {int current,prev;float lift,prev_lift,prev_origin;uint32_t started;bool active,known;} library_focus={-1,-1,0,0,0,0,false,false};
 void ui_library_art_window(int count,int selected,int *first,int *end)
 {
+    if(library_modern()){struct ui_frame frame;ui_hub_frame(&frame,false);library_visible_range(&lib_view,&frame,count,selected,first,end);return;}
     int vis=rail_visible();
     int target=selected>=vis?selected-vis+1:0;
     *first=library_scroll.known?(int)(library_scroll.current/UI_RAIL_STEP)-1:target-1;
@@ -1568,6 +1771,8 @@ static void reset_scroll(void){memset(&home_scroll,0,sizeof(home_scroll));memset
 bool ui_library_tick(uint32_t now)
 {
     bool changed=false;
+    if(library_modern()){struct ui_motion_policy p=ui_motion_policy_make(ui_motion_enabled(),ui_effects_enabled());
+        shell_now=now;return library_view_tick(&lib_view,now,&p);}
     library_scroll.now=now;
     if(library_scroll.active){
         float t=ui_anim_progress(now,library_scroll.started,UI_SCROLL_MS);
@@ -1589,16 +1794,55 @@ bool ui_library_tick(uint32_t now)
     }
     return changed;
 }
+void ui_set_library_layout(int layout)
+{
+    if(layout<0 || layout>=LIBRARY_LAYOUT_COUNT)layout=LIBRARY_CLASSIC;
+    if(!lib_view_ready || lib_view.layout!=layout){library_view_init(&lib_view,layout);lib_view_ready=true;}
+}
+int ui_get_library_layout(void){return lib_view_ready?lib_view.layout:LIBRARY_CLASSIC;}
+int ui_library_navigate(int selected,int count,int dx,int dy)
+{
+    struct ui_frame frame;ui_hub_frame(&frame,false);
+    if(!library_modern()){   /* legacy behaviour: rail, up/down jump 5 */
+        int next=selected+dx+dy*5;if(next<0)next=0;if(next>=count)next=count?count-1:0;return next;
+    }
+    return library_navigate(lib_view.layout,selected,count,library_grid_columns(&frame),dx,dy);
+}
+/* Library legend from the same availability mask app.c uses for input. */
+static int library_hints(struct hint *out,const struct ui_app *apps,int n,int sel)
+{
+    unsigned acts=ui_library_actions(n);int k=0;
+    bool running=n>0 && sel>=0 && sel<n && apps[sel].running;
+    if(acts&UI_ACT_PLAY){out[k].button="A";out[k++].label=running?"Continue":"Play";}
+    if(acts&UI_ACT_DETAILS){out[k].button="X";out[k++].label="Details";}
+    if(acts&UI_ACT_REFRESH){out[k].button="Y";out[k++].label="Refresh";}
+    if(acts&UI_ACT_MENU){out[k].button="Start";out[k++].label="Menu";}
+    if(acts&UI_ACT_BACK){out[k].button="B";out[k++].label="Back";}
+    return k;
+}
 void ui_draw_library(const struct ui_host *host,const struct ui_app *apps,int n,int sel,const char *filter)
 {
-    static const struct hint hints[]={{"A","Play"},{"B","Back"},{"X","Details"},{"Start","Menu"},{"Y","Refresh"}};
+    struct hint hints[6];int hint_count=library_hints(hints,apps,n,sel);
+    if(library_modern()) {
+        static struct library_item items[512];
+        struct ui_frame frame;struct ds_ctx d;int art_w,art_h,count=n<512?n:512;
+        ui_set_page(UI_LIBRARY);begin_frame();header(host);tabs();
+        ui_art_size(&art_w,&art_h);
+        for(int i=0;i<count;i++){items[i].name=apps[i].name;items[i].art=apps[i].art;items[i].art_w=art_w;items[i].art_h=art_h;
+            items[i].generation=apps[i].generation;items[i].running=apps[i].running;items[i].favorite=apps[i].favorite;items[i].detail=apps[i].detail;}
+        d=shell_ctx(&frame,&cv);
+        library_view_focus(&lib_view,&frame,count,sel,shell_now,&d.policy);
+        library_view_draw(&lib_view,&d,items,count,sel,filter);
+        footer(hints,hint_count,NULL);
+        return;
+    }
     ui_set_page(UI_LIBRARY);begin_frame();header(host);tabs();
     char count[48];
     if(n>0 && sel>=0 && sel<n)snprintf(count,sizeof(count),"%d / %d",sel+1,n);
     else snprintf(count,sizeof(count),ui_translate(n==1?"1 app":"%d apps"),n);
     text(FONT_BOLD,UI_TEXT_TITLE,UI_SAFE_X,168,C_TEXT,ui_translate(filter?filter:"All Apps"));
     text_right(FONT_REGULAR,UI_TEXT_META,W-UI_SAFE_X,168,C_TEXT_DIM,count);
-    if(n<=0){text(FONT_REGULAR,UI_TEXT_PRIMARY,UI_SAFE_X,330,C_TEXT_DIM,ui_translate("No apps here. Use Start to change view."));footer(hints+1,4,NULL);return;}
+    if(n<=0){text(FONT_REGULAR,UI_TEXT_PRIMARY,UI_SAFE_X,330,C_TEXT_DIM,ui_translate("No apps here. Use Start to change view."));footer(hints,hint_count,NULL);return;}
     if(sel<0 || sel>=n)sel=0;
     int vis=rail_visible();
     int first=sel>=vis?sel-vis+1:0;
@@ -1631,7 +1875,7 @@ void ui_draw_library(const struct ui_host *host,const struct ui_app *apps,int n,
     cv_unclip(&cv);
     /* The focused cover already carries its title. Keep the lower wallpaper
      * open instead of repeating that title in a separate old-style bar. */
-    footer(hints,5,NULL);
+    footer(hints,hint_count,NULL);
 }
 
 void ui_draw_apps(const struct ui_host *host,const struct ui_app *apps,int n,int sel,uint32_t t_ms)
@@ -1687,14 +1931,16 @@ static void settings_page(const char *title, const struct ui_setting *rows, int 
     tabs();
     breadcrumb(NULL,ui_translate(title));
     float panel_h=rh*visible+16+(n>visible?UI_SETTINGS_PEEK:0);
-    card(x,y,w,panel_h,UI_CORNER,false);
+    if(!shell_on())card(x,y,w,panel_h,UI_CORNER,false);
     cv_clip(&cv,SI(x+8),SI(y+8),SI(w-16),SI(panel_h-16));
     int last=first+visible+(n>visible?1:0);if(last>n)last=n;
     for (i = first; i < last; i++) {
         float ry = y + 8 + (i - first) * rh;
         bool on = i == sel;
 
-        if (on) {
+        if (shell_on()) {
+            shell_row(x+12,ry+3,w-24,rh-6,on);
+        } else if (on) {
             rrect(x + 8, ry, w - 16, rh, UI_CORNER, C_CARD_SEL);
             cv_rrect_outline(&cv,S(x+8),S(ry),S(w-16),S(rh),S(UI_CORNER),S(UI_FOCUS_BORDER),C_ACCENT);
         } else if (i > 0) {
@@ -1716,7 +1962,8 @@ static void settings_page(const char *title, const struct ui_setting *rows, int 
             float vw = text_w(FONT_BOLD, UI_TEXT_PRIMARY, display_value);
             if(vw>value_width-40)vw=value_width-40;
             float vx = x + w - 52 - vw;
-            if(on)rrect(vx-30,ry+10,vw+58,rh-20,5,ARGB(90,10,14,18));
+            if(shell_on())rrect(vx-30,ry+11,vw+58,rh-22,DS_RADIUS_PILL,on?WITH_ALPHA(pal.accent,60):WITH_ALPHA(pal.bg_base,120));
+            else if(on)rrect(vx-30,ry+10,vw+58,rh-20,5,ARGB(90,10,14,18));
             text_fit(FONT_BOLD, UI_TEXT_PRIMARY, vx, ry + 35, value_width-40, on?C_TEXT:C_TEXT_DIM, display_value);
             /* < value > chevrons */
             cv_line(&cv, S(vx - 16), S(ry + rh / 2 - 6), S(vx - 22), S(ry + rh / 2), S(2.2f), C_ACCENT);
@@ -1781,7 +2028,7 @@ void ui_draw_settings_page(const char *title,const struct ui_setting *rows,int n
 {settings_page(title,rows,n,sel,true,NULL);}
 void ui_draw_settings_options(const char *title,const struct ui_setting *rows,const int *kinds,int n,int sel)
 {settings_page(title,rows,n,sel,true,kinds);}
-void ui_draw_profiles(const struct ui_setting *rows,int n,int sel,int factory_count)
+void ui_draw_profiles(const struct ui_setting *rows,int n,int sel,int factory_count,int more_row)
 {
     ui_set_page(UI_STREAM);begin_frame();header(NULL);tabs();breadcrumb(NULL,ui_translate("Stream Profile"));
     int first=sel>2?sel-2:0;if(first>n-5)first=n>5?n-5:0;
@@ -1791,30 +2038,43 @@ void ui_draw_profiles(const struct ui_setting *rows,int n,int sel,int factory_co
         if(i==factory_count && i>first){text(FONT_BOLD,18,UI_SAFE_X,y+18,C_ACCENT,ui_translate("My Profiles"));y+=28;}
         bool on=i==sel;
         float row_w=W-2*UI_SAFE_X;
-        const char *val_s=i==n-1?ui_translate(rows[i].value):rows[i].value;
+        const char *val_s=i==n-1 || i==more_row?ui_translate(rows[i].value):rows[i].value;
         float vw=text_w(FONT_REGULAR,19,val_s);
         float max_lw=row_w-64-vw;
         if(max_lw<140)max_lw=140;
         card(UI_SAFE_X,y,row_w,58,UI_CORNER,on);
-        text_fit(on?FONT_BOLD:FONT_REGULAR,22,UI_SAFE_X+24,y+36,max_lw,on?C_TEXT:C_TEXT_DIM,rows[i].label);
+        text_fit(on?FONT_BOLD:FONT_REGULAR,22,UI_SAFE_X+24,y+36,max_lw,on?C_TEXT:C_TEXT_DIM,
+            i==more_row?ui_translate(rows[i].label):rows[i].label);
         text_right(FONT_REGULAR,19,W-UI_SAFE_X-24,y+36,C_TEXT_DIM,val_s);y+=66;
     }
     wrapped(FONT_REGULAR,18,UI_SAFE_X,608,W-2*UI_SAFE_X,24,C_TEXT_DIM,ui_translate(rows[sel].help));
     struct hint hints[]={{"A","Use profile"},{"X","Edit"},{"Y","Manage"},{"B","Back"}};
     if(sel==n-1){struct hint save[]={{"A","Save"},{"B","Back"}};footer(save,2,NULL);}
+    else if(sel==more_row){struct hint open[]={{"A","Open"},{"B","Back"}};footer(open,2,NULL);}
     else footer(hints,4,NULL);
 }
 void ui_draw_confirm(const char *title,const char *message,const char *confirm)
 {
+    /* Measured from the translated text: the body grows the dialog instead of
+     * running into the buttons, and both buttons fit their labels (German and
+     * Polish actions are longer); only when the row is full does the confirm
+     * label shorten, and Cancel always stays whole. */
     float dx,dy,dw=W-2.0f*UI_SAFE_X;if(dw>DS_DIALOG_MD)dw=DS_DIALOG_MD;
-    ds_dialog_frame(dw,230,C_RED,&dx,&dy);
-    text(FONT_BOLD,28,dx+32,dy+48,C_TEXT,ui_translate(title));
-    wrapped(FONT_REGULAR,21,dx+32,dy+94,dw-64,28,C_TEXT_DIM,message);
-    rrect(dx+32,dy+159,192,48,DS_RADIUS_SM,C_RED);float width;keycap(dx+46,dy+190,"A",&width);
-    text(FONT_BOLD,20,dx+84,dy+190,C_TEXT,ui_translate(confirm));
-    rrect(dx+244,dy+159,164,48,DS_RADIUS_SM,DS_BG_ELEVATED);
-    cv_rrect_outline(&cv,S(dx+244),S(dy+159),S(164),S(48),S(DS_RADIUS_SM),S(1),C_BORDER);
-    keycap(dx+258,dy+190,"B",&width);text(FONT_REGULAR,20,dx+296,dy+190,C_TEXT,ui_translate("Cancel"));
+    const char *body=ui_translate(message),*ok=ui_translate(confirm),*cancel=ui_translate("Cancel");
+    int lines=body && *body?wrapped_lines(FONT_REGULAR,21,dw-64,body):0;
+    float dh=230.0f+(lines>2?(float)(lines-2)*28.0f:0.0f);
+    float cancel_w=52.0f+text_w(FONT_REGULAR,20,cancel)+20.0f;if(cancel_w<164.0f)cancel_w=164.0f;
+    float ok_w=52.0f+text_w(FONT_BOLD,20,ok)+20.0f;if(ok_w<192.0f)ok_w=192.0f;
+    float room=dw-64.0f-20.0f-cancel_w;if(ok_w>room)ok_w=room;
+    ds_dialog_frame(dw,dh,C_RED,&dx,&dy);
+    text_fit(FONT_BOLD,28,dx+32,dy+48,dw-64,C_TEXT,ui_translate(title));
+    wrapped(FONT_REGULAR,21,dx+32,dy+94,dw-64,28,C_TEXT_DIM,body);
+    float by=dy+dh-71.0f,cx=dx+32.0f+ok_w+20.0f,width;
+    rrect(dx+32,by,ok_w,48,DS_RADIUS_SM,C_RED);keycap(dx+46,by+31,"A",&width);
+    text_fit(FONT_BOLD,20,dx+84,by+31,ok_w-62.0f,C_TEXT,ok);
+    rrect(cx,by,cancel_w,48,DS_RADIUS_SM,DS_BG_ELEVATED);
+    cv_rrect_outline(&cv,S(cx),S(by),S(cancel_w),S(48),S(DS_RADIUS_SM),S(1),C_BORDER);
+    keycap(cx+14,by+31,"B",&width);text(FONT_REGULAR,20,cx+52,by+31,C_TEXT,cancel);
 }
 void ui_draw_switch_confirm(int selected)
 {
@@ -1825,14 +2085,14 @@ void ui_draw_switch_confirm(int selected)
     begin_frame();header(NULL);tabs();
     cv_unclip(&cv);cv_fill(&cv,0,0,cv.w,cv.h,ARGB(170,0,0,0));
     card((float)dx,(float)dy,(float)dw,300,UI_CORNER,false);
-    text(FONT_BOLD,28,(float)(dx+32),(float)(dy+46),C_TEXT,"Switch Application?");
+    text(FONT_BOLD,28,(float)(dx+32),(float)(dy+46),C_TEXT,ui_translate("Switch Application?"));
     wrapped(FONT_REGULAR,21,(float)(dx+32),(float)(dy+90),(float)(dw-64),28,C_TEXT_DIM,
-        "Are you sure you want to launch this app? This will terminate the currently running app.");
-    text(FONT_REGULAR,21,(float)(dx+32),(float)(dy+176),C_TEXT,"Any unsaved progress may be lost.");
+        ui_translate("Are you sure you want to launch this app? This will terminate the currently running app."));
+    text_fit(FONT_REGULAR,21,(float)(dx+32),(float)(dy+176),(float)(dw-64),C_TEXT,ui_translate("Any unsaved progress may be lost."));
     card((float)(dx+32),(float)(dy+214),(float)btn_w,58,4,selected==0);
     card((float)(dx+64+btn_w),(float)(dy+214),(float)btn2_w,58,4,selected==1);
-    text(FONT_BOLD,22,(float)(dx+60),(float)(dy+252),C_TEXT,"Cancel");
-    text(FONT_BOLD,22,(float)(dx+92+btn_w),(float)(dy+252),C_TEXT,"Switch App");
+    text(FONT_BOLD,22,(float)(dx+60),(float)(dy+252),C_TEXT,ui_translate("Cancel"));
+    text(FONT_BOLD,22,(float)(dx+92+btn_w),(float)(dy+252),C_TEXT,ui_translate("Switch App"));
     static const struct hint hints[]={{"A","Select"},{"B","Cancel"}};footer(hints,2,NULL);
 }
 void ui_draw_list(const char *title,const struct ui_setting *rows,int n,int sel)
@@ -2091,7 +2351,7 @@ void ui_draw_ip_editor(const int octets[4], int sel)
 {
     static const struct hint hints[] = {
         { "\xE2\x86\x91 \xE2\x86\x93", "\xC2\xB1" "1" }, { "X Y", "\xC2\xB1" "10" },
-        { "\xE2\x86\x90 \xE2\x86\x92", "Move" }, { "A", "Save" }, { "B", "Cancel" }
+        { "\xE2\x86\x90 \xE2\x86\x92", "Move" }, { "A", "Save" }, { "Back", "Phone" }, { "B", "Cancel" }
     };
     float dw = W - 2.0f * UI_SAFE_X;
     if (dw > 720.0f) dw = 720.0f;
@@ -2124,7 +2384,7 @@ void ui_draw_ip_editor(const int octets[4], int sel)
         if (i < 3)
             cv_circle(&cv, S(bx + bw + gap / 2), S(by + bh - 18), S(4.5f), C_TEXT_DIM);
     }
-    footer(hints, 5, NULL);
+    footer(hints, 6, NULL);
 }
 
 void ui_draw_pair(const struct ui_host *host, const char *pin, uint32_t t_ms)
@@ -2142,7 +2402,7 @@ void ui_draw_pair(const struct ui_host *host, const char *pin, uint32_t t_ms)
 
     snprintf(title, sizeof(title), ui_translate("Pair with %s"), host && host->name && host->name[0] ? host->name :
              host ? host->address : ui_translate("host"));
-    text_fit(FONT_BOLD, 26, dx + 40, dy + 58, dw - 80, C_TEXT, title);
+    text_fit(FONT_BOLD, 26, dx + 40, dy + 58, dw - 80, C_TEXT, ui_translate(title));
     wrapped(FONT_REGULAR, 17, dx + 40, dy + 90, dw - 80, 24, C_TEXT_DIM,
             ui_translate("On your PC, open Sunshine, Apollo or Vibepollo and enter this pairing PIN:"));
 
@@ -2156,7 +2416,7 @@ void ui_draw_pair(const struct ui_host *host, const char *pin, uint32_t t_ms)
     }
 
     spinner(dx + 60, dy + dh - 50, 11, t_ms);
-    text_fit(FONT_REGULAR, 17, dx + 84, dy + dh - 44, dw - 112, C_TEXT_DIM, ui_translate("Waiting for the PIN on the PC. B cancels."));
+    text_fit(FONT_REGULAR, 17, dx + 84, dy + dh - 44, dw - 112, C_TEXT_DIM, ui_translate("Enter the PIN within 60 seconds. B cancels."));
 }
 
 void ui_draw_host_failure(const char *title,const char *reason)
@@ -2166,7 +2426,7 @@ void ui_draw_host_failure(const char *title,const char *reason)
     icon(ICON_MONITOR,UI_SAFE_X+42,UI_CONTENT_TOP+58,25,C_TEXT_DIM);
     text_fit(FONT_BOLD,UI_TEXT_TITLE,UI_SAFE_X+86,UI_CONTENT_TOP+69,W-2*UI_SAFE_X-116,C_TEXT,title);
     wrapped(FONT_REGULAR,UI_TEXT_PRIMARY,UI_SAFE_X+32,UI_CONTENT_TOP+130,W-2*UI_SAFE_X-64,32,C_TEXT_DIM,ui_translate(reason));
-    static const struct hint hints[]={{"A","Try again"},{"X","Host details"},{"Y","Forget host"},{"B","Back"}};
+    static const struct hint hints[]={{"A","Try again"},{"X","Diagnostics"},{"Y","Forget host"},{"B","Back"}};
     footer(hints,4,NULL);
 }
 
@@ -2186,6 +2446,45 @@ void ui_draw_busy(const char *title, const char *message, uint32_t t_ms)
     if (message)
         wrapped(FONT_REGULAR, 18, dx + 110, dy + 88, dw - 150, 25, C_TEXT_DIM, ui_translate(message));
     static const struct hint hints[]={{"B","Cancel"}};footer(hints,1,NULL);
+}
+
+/* Type on your phone: a QR code of url, the steps and a status line. qr holds
+ * size*size modules (non-zero = dark), row by row; NULL draws the quiet box. */
+void ui_draw_phone_input(const char *title, const char *url, const unsigned char *qr, int size, const char *status)
+{
+    static const struct hint hints[] = { { "B", "Back to keyboard" } };
+    float dw = W - 2.0f * UI_SAFE_X, dh = 430.0f, dx, dy;
+    if (dw > 980.0f) dw = 980.0f;
+    begin_frame();
+    header(NULL);
+    ds_dialog_frame(dw, dh, C_ACCENT, &dx, &dy);
+    {
+        const float box = 330.0f, qx = dx + 40.0f, qy = dy + (dh - box) * 0.5f;
+        cv_fill(&cv, SI(qx), SI(qy), SI(box), SI(box), 0xFFFFFFFFu);
+        if (qr && size > 0) {
+            int n = size, x, y;
+            float m = (box - 24.0f) / (float)n, ox = qx + 12.0f, oy = qy + 12.0f;
+            for (y = 0; y < n; y++)
+                for (x = 0; x < n; x++)
+                    if (qr[y * n + x])
+                        cv_fill(&cv, SI(ox + x * m), SI(oy + y * m), SI(ox + (x + 1) * m) - SI(ox + x * m),
+                                SI(oy + (y + 1) * m) - SI(oy + y * m), 0xFF000000u);
+        }
+        {
+            float tx = qx + box + 40.0f, tw = dx + dw - tx - 36.0f, ty = dy + 70.0f;
+            text_fit(FONT_BOLD, 26, tx, ty, tw, C_TEXT, ui_translate("Type on your phone"));
+            text_fit(FONT_REGULAR, 17, tx, ty + 38, tw, C_TEXT_DIM, ui_translate(title));
+            ty += 92;
+            ty += 27.0f * wrapped(FONT_REGULAR, 18, tx, ty, tw, 27, C_TEXT,
+                                  ui_translate("1. Connect the phone to the same network as the Xbox.")) + 8;
+            ty += 27.0f * wrapped(FONT_REGULAR, 18, tx, ty, tw, 27, C_TEXT,
+                                  ui_translate("2. Scan the code with the camera, or open this address:")) + 4;
+            text_fit(FONT_BOLD, 18, tx, ty, tw, C_ACCENT, url && url[0] ? url : "-");
+            ty += 44;
+            wrapped(FONT_REGULAR, 16, tx, ty, tw, 24, C_TEXT_DIM, ui_translate(status));
+        }
+    }
+    footer(hints, 1, NULL);
 }
 
 void ui_draw_message(int which, const char *title, const char *body)
@@ -2252,7 +2551,7 @@ void ui_draw_stream_stats(const char *title, const struct ui_stat *stats, int n,
     begin_frame();
     header(NULL);
     if(location_depth) {
-        tabs();breadcrumb(NULL,title);
+        tabs();breadcrumb(NULL,ui_translate(title));
         dx=64;dy=184;dw=W-128;rh=30;
         note_lines=note?wrapped_lines(FONT_REGULAR,16,dw-80,note):0;
         dh=120+(float)n*rh+(float)note_lines*22+(note?20:0);
@@ -2395,7 +2694,7 @@ void ui_launch_text(uint32_t *pixels,int width,int height)
         else snprintf(pill_line,sizeof(pill_line),"%s",launch_mode[0]?launch_mode:launch_profile);
         int tw=font_text_width(FONT_REGULAR,13.0f,pill_line);if(tw>472)tw=472;
         font_draw_fit(&panel,FONT_REGULAR,13.0f,(width-tw)/2,66,472,HEX(0x9BA9B4),pill_line);
-        const char *note="Compatible CRT resolution not detected. Using selected settings.";
+        const char *note=ui_translate("Compatible CRT resolution not detected. Using selected settings.");
         int nw=font_text_width(FONT_REGULAR,11.0f,note);if(nw>480)nw=480;
         font_draw_fit(&panel,FONT_REGULAR,11.0f,(width-nw)/2,85,480,C_TEXT_DIM,note);
     } else if(launch_profile[0] || launch_mode[0]) {
@@ -2487,12 +2786,14 @@ void ui_draw_context_menu(const char *title,const struct ui_setting *items,int c
 
     float fy=my+mh-footer_h;
     cv_fill(&cv,SI(mx+14),SI(fy),SI(mw-28),1,WITH_ALPHA(C_BORDER,140));
-    float kw=0;
-    keycap(mx+16,fy+26,"A",&kw);
-    text(FONT_REGULAR,14,mx+22+kw,fy+26,C_TEXT_DIM,ui_translate("Select"));
-    float bx=mx+mw-110;
-    keycap(bx,fy+26,"B",&kw);
-    text(FONT_REGULAR,14,bx+kw+6,fy+26,C_TEXT_DIM,ui_translate("Back"));
+    {const char *back=ui_translate("Back"),*select=ui_translate("Select");
+     float bkw=keycap_ex(0,0,"B",false),akw=keycap_ex(0,0,"A",false);
+     float bw=bkw+6+text_w(FONT_REGULAR,14,back),bx=mx+mw-16-bw;
+     float aw=bx-16-(mx+22+akw);
+     keycap_ex(mx+16,fy+26,"A",true);
+     text_fit(FONT_REGULAR,14,mx+22+akw,fy+26,aw,C_TEXT_DIM,select);
+     keycap_ex(bx,fy+26,"B",true);
+     text(FONT_REGULAR,14,bx+bkw+6,fy+26,C_TEXT_DIM,back);}
 }
 
 /* MoonX360 Smart Virtual Keyboard — native Design System renderer (16:9 & 4:3 CRT). */
@@ -2514,17 +2815,19 @@ void ui_draw_smart_keyboard(const struct sk_state *sk)
     cv_fill(&cv,SI(px+16),SI(py),SI(pw-32),SI(3),C_ACCENT);
 
     /* 1. Header: title, subtitle, and mode/language/shift badges */
-    static const char *lang_tags[]={"EN","PT-BR","ES"};
+    /* Layout and interface language are shown separately from suggestions. */
+    const char *lang_tag=sk->lang_tag?sk->lang_tag:"EN";
     const char *page_tag=sk->page==SK_PAGE_NUMERIC?(sk->mode==SK_MODE_RESOLUTION?"W x H":"IPv4"):
                          sk->page==SK_PAGE_SYMBOLS?"123 / #":
                          sk->page==SK_PAGE_ACCENTS?"\xc3\x81\xc3\x89\xc3\x87":
+                         sk->page==SK_PAGE_CYRILLIC?(sk->shift!=SK_SHIFT_OFF?"\xd0\x99\xd0\xa6\xd0\xa3\xd0\x9a\xd0\x95\xd0\x9d":"\xd0\xb9\xd1\x86\xd1\x83\xd0\xba\xd0\xb5\xd0\xbd"):
                          sk->shift==SK_SHIFT_CAPS?"CAPS":
                          sk->shift==SK_SHIFT_ONCE?"SHIFT":"ABC";
     char badge[64];
     if(sk->dual_stick)
-        snprintf(badge,sizeof(badge),"DUAL-STICK  |  %s  |  %s",page_tag,lang_tags[sk->lang%SK_LANG_COUNT]);
+        snprintf(badge,sizeof(badge),"DUAL-STICK  |  %s  |  %s",page_tag,lang_tag);
     else
-        snprintf(badge,sizeof(badge),"%s  |  %s",page_tag,lang_tags[sk->lang%SK_LANG_COUNT]);
+        snprintf(badge,sizeof(badge),"%s  |  %s",page_tag,lang_tag);
     float bw=text_w(FONT_BOLD,14,badge)+22.0f;
     const char *title=sk->title[0]?ui_translate(sk->title):ui_translate("Text Input");
     text_fit(FONT_BOLD,24,px+24,py+38,pw-bw-64,C_TEXT,title);
@@ -2591,7 +2894,7 @@ void ui_draw_smart_keyboard(const struct sk_state *sk)
                 text_center(on?FONT_BOLD:FONT_REGULAR,17,sx+slot_w*0.5f,sy+27,on?C_TEXT:C_TEXT_DIM,sk->suggestions.items[i]);
             else if(i==1 && !sk->suggestions.count)
                 text_center(FONT_REGULAR,14,sx+slot_w*0.5f,sy+26,C_TEXT_FAINT,
-                            ui_translate(sk->predictions_enabled?"Type for suggestions":"Suggestions off"));
+                            ui_translate(sk->predictions_enabled && !sk->no_dictionary?"Type for suggestions":"Suggestions off"));
         }
     }
 
@@ -2612,10 +2915,14 @@ void ui_draw_smart_keyboard(const struct sk_state *sk)
         }
     } else {
         float gap=compact?7.0f:10.0f;
-        float kw=(ew-gap*9.0f)/10.0f;
+        /* Equal key widths; rows shorter than the widest are centred (ЙЦУКЕН
+         * has 12/11/10 keys), matching the focus mapping in the editor. */
+        int max_cols=sk_compact_cols(sk->page);
+        float kw=(ew-gap*(float)(max_cols-1))/(float)max_cols;
         float kh=74.0f;
-        for(int r=0;r<SK_COMPACT_ROWS;r++)for(int c=0;c<SK_COMPACT_COLS;c++) {
-            float kx=ex+(float)c*(kw+gap),ky=gy+(float)r*(kh+gap);
+        for(int r=0;r<SK_COMPACT_ROWS;r++)for(int c=0;c<sk_compact_row_cols(sk->page,r);c++) {
+            float row_off=(float)(max_cols-sk_compact_row_cols(sk->page,r))*(kw+gap)*0.5f;
+            float kx=ex+row_off+(float)c*(kw+gap),ky=gy+(float)r*(kh+gap);
             bool left_on=sk->zone==SK_ZONE_KEYS && sk->row==r && sk->col==c;
             bool right_on=sk->dual_stick && sk->right_row==r && sk->right_col==c;
             const char *lbl=sk_compact_key_label(sk->page,sk->shift,r,c);
@@ -2623,12 +2930,12 @@ void ui_draw_smart_keyboard(const struct sk_state *sk)
             uint32_t border=left_on?C_ACCENT:right_on?DS_BTN_X:C_BORDER;
             rrect(kx,ky,kw,kh,DS_RADIUS_MD,fill);
             cv_rrect_outline(&cv,S(kx),S(ky),S(kw),S(kh),S(DS_RADIUS_MD),S((left_on||right_on)?DS_FOCUS_BORDER:1),border);
-            if(left_on)ui_focus_mark(UI_SETTINGS+22,r*SK_COMPACT_COLS+c);
+            if(left_on)ui_focus_mark(UI_SETTINGS+22,r*SK_CYRILLIC_MAX_COLS+c);
             text_center(FONT_BOLD,compact?21.0f:24.0f,kx+kw*0.5f,ky+47,
                         (left_on||right_on)?C_TEXT:C_TEXT_DIM,lbl);
         }
         if(sk->dual_stick) {
-            float mid_x=ex+5.0f*kw+4.5f*gap;
+            float mid_x=ex+ew*0.5f;
             cv_fill(&cv,SI(mid_x),SI(gy+4),SI(1),SI(kh*3.0f+gap*2.0f-8),WITH_ALPHA(C_ACCENT,120));
         }
         const char *controls=ui_translate("Right Stick moves cursor  |  Hold X repeats Backspace  |  R3 toggles experimental Dual-Stick");
@@ -2639,14 +2946,15 @@ void ui_draw_smart_keyboard(const struct sk_state *sk)
 
     /* 5. Footer with real Xbox 360 graphic icons */
     if(sk->page==SK_PAGE_NUMERIC) {
-        static const struct hint num_hints[]={{"A","Type"},{"X","Delete"},{"Start","Confirm"},{"B","Cancel"}};
-        footer(num_hints,4,NULL);
+        static const struct hint num_hints[]={{"A","Type"},{"X","Delete"},{"Start","Confirm"},{"Back","Phone"},{"B","Cancel"}};
+        footer(num_hints,5,NULL);
     } else if(compact) {
-        static const struct hint c_hints[]={{"A","Type"},{"X","Delete"},{"Y","Space"},{"RT","Symbols"},{"Start","Done"},{"B","Cancel"}};
-        footer(c_hints,6,NULL);
+        /* With Russian, RT also switches ЙЦУКЕН <-> QWERTY. */
+        struct hint c_hints[]={{"A","Type"},{"X","Delete"},{"Y","Space"},{"RT",sk->cyrillic?"\xd0\x90\xd0\x91\xd0\x92 / ABC / 123":"Symbols"},{"Start","Done"},{"Back","Phone"},{"B","Cancel"}};
+        footer(c_hints,7,NULL);
     } else {
-        static const struct hint w_hints[]={{"A","Type"},{"X","Delete"},{"Y","Space"},{"LT","Shift"},{"RT","Symbols"},{"Start","Done"},{"B","Cancel"}};
-        footer(w_hints,7,NULL);
+        struct hint w_hints[]={{"A","Type"},{"X","Delete"},{"Y","Space"},{"LT","Shift"},{"RT",sk->cyrillic?"\xd0\x90\xd0\x91\xd0\x92 / ABC / 123":"Symbols"},{"Start","Done"},{"Back","Phone"},{"B","Cancel"}};
+        footer(w_hints,8,NULL);
     }
 }
 

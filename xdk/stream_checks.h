@@ -70,7 +70,12 @@ static __inline int xdk_capture_info_parse(const char *text,const uint8_t *data,
     if(sscanf(text,"capture_bytes=%u\nfingerprint=%x\nwidth=%d\nheight=%d\ntarget_fps=%d\nbitrate_kbps=%d\nslices_requested=%d",
         &bytes,&hash,&w,&h,&fps,&bitrate,&slices)!=7 || bytes!=size ||
         w!=(int)xdk_read_be32(data+4) || h!=(int)xdk_read_be32(data+8) ||
-        hash!=xdk_capture_fingerprint(data,size) || (slices!=8 && slices!=12 && slices!=16) ||
+        hash!=xdk_capture_fingerprint(data,size) ||
+        (slices!=8 && slices!=12 && slices!=16
+#if XDK_H264_LEAN_REPLAY
+         && (slices!=24 || strstr(text,"\ncodec=mpeg2"))
+#endif
+        ) ||
         (fps!=24 && fps!=30 && fps!=40 && fps!=50 && fps!=60) || bitrate<1000 || bitrate>70000) return 0;
     out->fps=fps;out->bitrate=bitrate;out->slices=slices;return 1;
 }

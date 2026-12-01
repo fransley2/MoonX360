@@ -36,6 +36,7 @@ uint32_t *plat_decode_art(const unsigned char *data, size_t len, int tw, int th)
 
 /* The console's IP address for display, e.g. "192.168.1.99". */
 const char *plat_console_ip(void);
+#include "startup_trace.h" /* network state, milestones, cadence */
 int plat_network_link(void); /* console's local link only, not the complete host path */
 int plat_crt_output_status(void); /* 1 SD interlaced NTSC-class, -1 incompatible, 0 unknown */
 struct crt_output_status;
@@ -80,6 +81,9 @@ void plat_display_info(char *out,size_t capacity);
 int plat_display_refresh_x100(void);
 int plat_resolve_ui_layout(int layout);
 bool plat_power_available(void);
+/* XGetLanguage() value (XC_LANGUAGE_*), or UI_XC_LANGUAGE_UNAVAILABLE.
+ * Read-only and offline; called at startup and when Auto is selected. */
+int plat_console_language(void);
 bool plat_system_ui_active(void);
 bool plat_power_action(bool restart);
 bool plat_restart_available(void);
@@ -94,12 +98,17 @@ int plat_edit_text(char *text,size_t capacity,const char *title);
 #endif
 
 /* Runs the whole app (splash, identity, menus). Platform init must be done. */
-void app_main(void);
+void app_main(const struct config *startup_config);
 #ifdef _XBOX
 /* One-shot XDK launch data. Returns false for absent/invalid data. */
 struct moonx_launch_data;
 bool plat_direct_launch_read(struct moonx_launch_data *out);
 void plat_direct_launch_stage(const char *stage);
+/* Completes the brief visible intro on normal starts before opening the menus. */
+void plat_finish_startup_splash(void);
+/* Starts decoder preparation in the background (non-blocking). */
+void plat_begin_video_prepare(void);
+/* Blocks (with splash) until the decoder is ready. */
 void plat_prepare_video(void);
 #endif
 

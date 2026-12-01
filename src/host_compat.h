@@ -10,7 +10,7 @@
 enum gs_host_type { GS_HOST_UNKNOWN, GS_HOST_SUNSHINE, GS_HOST_APOLLO, GS_HOST_VIBEPOLLO };
 enum gs_error_code { GS_ERROR_NONE, GS_ERROR_UNREACHABLE, GS_ERROR_CANCELLED,
     GS_ERROR_PAIRING, GS_ERROR_PERMISSION, GS_ERROR_APP_MISSING,
-    GS_ERROR_IDENTITY, GS_ERROR_PROTOCOL };
+    GS_ERROR_IDENTITY, GS_ERROR_PROTOCOL, GS_ERROR_TIMEOUT };
 struct gs_capabilities {
     bool baseline, app_list, app_launch, cover_art;
     bool virtual_display, virtual_display_ready, stable_app_uuid, permissions;

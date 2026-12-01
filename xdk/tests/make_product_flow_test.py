@@ -51,6 +51,10 @@ bool storage_write(const char *name,const void *data,size_t length) {assert(stop
 void video_get_stats(video_stats *out) {assert(stopped);*out=stats;}
 void video_get_session_performance(performance_sample *out) {assert(stopped);*out=sample;}
 static void plat_log(const char*) {}
+static unsigned plat_now_ms(){return 0;}
+static int input_menu_pressed(){return 0;}
+static void plat_sleep_ms(unsigned){}
+static bool require_identity(){return true;}
 static void plat_display_info(char *out,size_t n){snprintf(out,n,"1920x1080p 60.00 Hz");}
 static int plat_resolve_ui_layout(int layout){return (layout>UI_LAYOUT_AUTO && layout<UI_LAYOUT_COUNT)?layout:UI_LAYOUT_16_9;}
 static void cl_log(const char*,...) {}
@@ -71,6 +75,11 @@ static void history_menu() {history_calls++;}
 static ui_host host_view() {ui_host h={"PC","PC",HOST_PAIRED,NULL,NULL};return h;}
 void ui_draw_app_details(const ui_host*,const ui_app *a,const char*,const char*,int selected) {assert(a->name && selected>=0 && selected<6);}
 void ui_app_details_aurora(bool,bool) {}
+void ui_app_details_enter(const char*,uint32_t){}
+void ui_app_details_meta(const char*,const char*){}
+bool ui_app_details_tick(uint32_t){return false;}
+bool ui_home_prepare_cover(const char*,const ui_app*,uint32_t){return false;}
+bool ui_home_tick(uint32_t){return false;}
 void ui_set_page(int) {}
 int ui_location_enter(const char*){return 0;}
 void ui_location_restore(int){}
@@ -120,6 +129,13 @@ int main() {
     assert(library_map(3,map)==1 && map[0]==0);
     assert(library_map(0,map)==1 && map[0]==0); // only recorded app still offered by this host
     assert(library_favorite_toggle(&favorites,"PC",46));assert(library_map(1,map)==1 && map[0]==1);
+    assert(cfg.home_layout==CONFIG_HOME_HOST_HUB);
+    const int hub_tabs[]={UI_HOME,UI_LIBRARY,UI_SETTINGS};
+    for(int page=0;page<3;page++) {
+        assert(tab_key(LB_FLAG,hub_tabs[page]) && navigation_pending==hub_tabs[(page+2)%3]);
+        assert(tab_key(RB_FLAG,hub_tabs[page]) && navigation_pending==hub_tabs[(page+1)%3]);
+    }
+    cfg.home_layout=CONFIG_HOME_DASHBOARD;
     const int destinations[]={UI_HOME,UI_LIBRARY,UI_PAGE_COUNT,UI_SETTINGS};
     for(int page=0;page<4;page++) {
         assert(tab_key(LB_FLAG,destinations[page]) && navigation_pending==destinations[(page+3)%4]);

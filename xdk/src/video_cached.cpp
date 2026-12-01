@@ -1,6 +1,7 @@
 /* CPU-cached textures, one producer and one presenter. No per-frame device
  * ownership on the decoder, no waits on in-flight textures, no staging RAM. */
 #include "xdk.h"
+#include "video_shared.h"
 #include "../../src/video_gpu_policy.h"
 #include "../../src/performance.h"
 #include "../../src/video_smoothing.h"
@@ -11,6 +12,20 @@
 #endif
 
 static D3DTexture *cached_textures[4][3];
+static shared_video_frame *cached_shared[4];
+
+static D3DTexture *cached_texture(int slot,int plane)
+{
+    return cached_shared[slot]?shared_video_texture(cached_shared[slot],plane):cached_textures[slot][plane];
+}
+
+static void cached_release_shared(int slot)
+{
+    if (cached_shared[slot]) {
+        shared_video_release(cached_shared[slot]);
+        cached_shared[slot]=NULL;
+    }
+}
 static struct gpu_slot cached_slots[4];
 static CRITICAL_SECTION cached_lock;
 static bool cached_lock_ready;
@@ -53,6 +68,7 @@ void cached_video_cleanup(D3DDevice *d)
     for (k=0;k<6;k++) d->SetTexture(k,NULL);
     for (i=0;i<4;i++) if (cached_slots[i].fence) gfx_wait_fence(d,cached_slots[i].fence);
     d->BlockUntilIdle();
+    for (i=0;i<4;i++) cached_release_shared(i);
     for (i=0;i<4;i++) for (k=0;k<3;k++) {
         if (cached_textures[i][k]) cached_textures[i][k]->Release();
         cached_textures[i][k]=NULL;
@@ -150,7 +166,7 @@ static void cached_reap(void)
         }
 }
 
-int cached_video_publish_picture(const BYTE *const planes[3],const int pitches[3],struct gfx_copy_cost *cost,uint64_t picture)
+int cached_video_publish_picture(const BYTE *const planes[3],const int pitches[3],struct gfx_copy_cost *cost,uint64_t picture,shared_video_frame *shared)
 {
     int slot,k,free_slots=0;
     bool ok=true;
@@ -158,12 +174,14 @@ int cached_video_publish_picture(const BYTE *const planes[3],const int pitches[3
     cached_reap();
     if(perf_enabled())for(int i=0;i<cached_count;i++)if(cached_slots[i].state==GPU_FREE)free_slots++;
     slot=gpu_slot_write_count(cached_slots,cached_count);
+    if (slot>=0) cached_release_shared(slot);
     LeaveCriticalSection(&cached_lock);
     if(perf_enabled())perf_record(PERF_CACHED_FREE_SLOTS,free_slots);
     if (slot<0) return 0; /* presentation starvation: decode must continue */
     video_progress_note(VP_UPLOAD_STARTED);
     uint64_t transferStart=perf_enabled()?perf_clock():0;
-    for (k=0;k<3 && ok;k++) {
+    if (shared) shared_video_writeback(shared);
+    for (k=0;!shared && k<3 && ok;k++) {
         uint64_t planeStart=transferStart?perf_clock():0;
         ok=OPTIMIZED_YUV_COPY ?
             gfx_cached_upload_prevalidated(cached_textures[slot][k],planes[k],pitches[k],cached_width[k],cached_height[k],cost) :
@@ -174,6 +192,10 @@ int cached_video_publish_picture(const BYTE *const planes[3],const int pitches[3
     if(ok && cached_count==4)smoothing_signature_capture(&cached_signature[slot],planes,pitches,cached_width[0],cached_height[0]);
     EnterCriticalSection(&cached_lock);
     assert(cached_slots[slot].state==GPU_WRITING);
+    if (shared) {
+        shared_video_retain(shared);
+        cached_shared[slot]=shared;
+    }
     cached_frame_epoch[slot]=cached_epoch;
     cached_slots[slot].serial=++cached_serial;
     cached_picture[slot]=picture;
@@ -248,9 +270,16 @@ int cached_video_take(D3DTexture **planes,unsigned *discarded)
     int slot=gpu_slot_latest_count(cached_slots,cached_count,discarded);
     if(slot>=0)assert(cached_slots[slot].state==GPU_IN_FLIGHT);
     if(slot>=0)video_progress_queue_age(GetTickCount()-cached_ready_ms[slot]);
-    if (slot>=0) for (int k=0;k<3;k++) planes[k]=cached_textures[slot][k];
+    if (slot>=0) for (int k=0;k<3;k++) planes[k]=cached_texture(slot,k);
+    for (int i=0;i<cached_count;i++) if(cached_slots[i].state==GPU_FREE)cached_release_shared(i);
     LeaveCriticalSection(&cached_lock);
     return slot;
+}
+
+void cached_video_sync_shared(D3DDevice *d,int slot)
+{
+    /* The renderer owns the selected slot until it submits a fence. */
+    if(cached_shared[slot])shared_video_invalidate(d,cached_shared[slot]);
 }
 
 void cached_video_submitted(int slot,DWORD fence)
@@ -320,7 +349,7 @@ int cached_video_prepare_smoothing(int current,int strength,D3DTexture **previou
     if(reason==SMOOTH_NO_HISTORY){cached_smoothing.history_slot_bypassed++;cached_smoothing.transition_bypassed_invalid_history++;}
     if(reason==SMOOTH_MOTION){cached_smoothing.history_slot_bypassed++;cached_smoothing.transition_bypassed_motion++;}
     int old=(reason==SMOOTH_NONE || reason==SMOOTH_DIRECT)?-2:-1;
-    if(*alpha>0){old=cached_borrow=cached_history;for(int k=0;k<3;k++)previous[k]=cached_textures[old][k];}
+    if(*alpha>0){old=cached_borrow=cached_history;for(int k=0;k<3;k++)previous[k]=cached_texture(old,k);}
     LeaveCriticalSection(&cached_lock);return old;
 }
 void cached_video_smoothing_drawn(void)

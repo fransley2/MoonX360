@@ -201,6 +201,14 @@ void __cdecl main()
 
     struct update_embedded_payload emb;
     build_embedded_payload(&emb);
+    if (emb.data != NULL) {
+        char emsg[160];
+        _snprintf(emsg, sizeof(emsg) - 1, "embedded payload build %d (%s) %lu bytes sha256 %.16s...",
+                  emb.build_id, emb.version ? emb.version : "?", (unsigned long)emb.data_len,
+                  emb.sha256_hex ? emb.sha256_hex : "?");
+        emsg[sizeof(emsg) - 1] = '\0';
+        launcher_log_line(emsg, NULL);
+    }
 
     bool force_embedded_recover = false;
     if (recovery_combo_held()) {

@@ -22,6 +22,8 @@ static std::string launched;
 static bool video_xdk_is_streaming(){return streaming;}
 static bool crt_bridge_exit_240p(){return true;}
 static void plat_diagnostics_flush(){flushes++;}
+static int quiesced;static void gfx_quiesce_for_launch(){assert(flushes>quiesced);quiesced++;}
+static void plat_log(const char *){}
 static void XLaunchNewImage(const char *path,DWORD flags){assert(flags==0);launches++;launched=path;}
 /* CODE */
 int main(){

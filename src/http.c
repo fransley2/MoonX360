@@ -24,11 +24,47 @@
 #endif
 
 #include <mbedtls/ssl.h>
+#include <mbedtls/sha256.h>
 #include <mbedtls/rsa.h>
 #include <mbedtls/error.h>
 #include <mbedtls/net_sockets.h>   /* only for the MBEDTLS_ERR_NET_* codes */
 
 #define MAX_RESPONSE (4 * 1024 * 1024)
+
+static void format_ipv4(char address[64],struct in_addr ip)
+{
+    unsigned long value=ntohl(ip.s_addr);
+    snprintf(address,64,"%lu.%lu.%lu.%lu",(value>>24)&255ul,
+        (value>>16)&255ul,(value>>8)&255ul,value&255ul);
+}
+
+bool http_resolve_host(const char *name,char address[64],volatile int *cancel)
+{
+    size_t len=strlen(name);
+    if(!len || len>=64 || strspn(name,"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-.")!=len)
+        return false;
+    if(cancel && plat_atomic_load(cancel))return false;
+    struct in_addr ip;
+    ip.s_addr=inet_addr(name);
+    if(ip.s_addr!=INADDR_NONE && ip.s_addr!=0){
+        format_ipv4(address,ip);
+        return true;
+    }
+#ifdef _XBOX
+    XNDNS *dns=NULL;
+    if(XNetDnsLookup(name,NULL,&dns)!=0 || !dns)return false;
+    uint32_t start=plat_now_ms();
+    while(((volatile XNDNS*)dns)->iStatus==WSAEINPROGRESS && plat_now_ms()-start<2000u &&
+          (!cancel || !plat_atomic_load(cancel)))
+        plat_sleep_ms(10);
+    bool ok=dns->iStatus==0 && dns->cina>0 && (!cancel || !plat_atomic_load(cancel));
+    if(ok)format_ipv4(address,dns->aina[0]);
+    XNetDnsRelease(dns);
+    return ok;
+#else
+    return false;
+#endif
+}
 
 struct conn {
     int fd;
@@ -135,8 +171,8 @@ static bool conn_open(struct conn *c, const char *host, int port, bool https,
                                     MBEDTLS_SSL_PRESET_DEFAULT) != 0)
         return false;
     /*
-     * GameStream hosts use self-signed certificates that are exchanged during
-     * pairing; we do not pin it yet, so the server certificate isn't checked.
+     * GameStream hosts use self-signed certificates. Verify the paired DER
+     * fingerprint in http_get_impl before sending an authenticated request.
      */
     mbedtls_ssl_conf_authmode(&c->conf, MBEDTLS_SSL_VERIFY_NONE);
     mbedtls_ssl_conf_rng(&c->conf, crypto_rng_callback, crypto_drbg());
@@ -261,7 +297,7 @@ static long dechunk(char *body, size_t len)
 
 static bool http_get_impl(const char *host, int port, bool https, const char *path,
               const struct client_identity *id, int timeout_ms, struct http_response *out,
-              bool probe,volatile int *cancel)
+              bool probe,volatile int *cancel,const unsigned char *expected_peer)
 {
     struct conn c;
     char *req, *buf, *hdr_end, *body;
@@ -289,6 +325,14 @@ static bool http_get_impl(const char *host, int port, bool https, const char *pa
 
     if (probe?!probe_open(&c,host,port,timeout_ms,cancel):!conn_open(&c, host, port, https, id, timeout_ms,trace,cancel))
         goto fail;
+    if (https) {
+        const mbedtls_x509_crt *peer=mbedtls_ssl_get_peer_cert(&c.ssl);
+        out->peer_known=peer && mbedtls_sha256_ret(peer->raw.p,peer->raw.len,out->peer,0)==0;
+        if(!out->peer_known || (expected_peer && memcmp(expected_peer,out->peer,sizeof(out->peer)))) {
+            out->identity_changed=true;
+            goto fail;
+        }
+    }
 
     if (conn_write(&c, req, strlen(req)) < 0)
         goto fail;
@@ -362,17 +406,24 @@ bool http_get(const char *host,int port,bool https,const char *path,const struct
 bool http_get_cancel(const char *host,int port,bool https,const char *path,const struct client_identity *id,int timeout_ms,volatile int *cancel,struct http_response *out)
 {
     bool trace=strncmp(path,"/appasset",9)!=0;uint32_t begun=plat_now_ms();
-    bool ok=http_get_impl(host,port,https,path,id,timeout_ms,out,false,cancel);
+    bool ok=http_get_impl(host,port,https,path,id,timeout_ms,out,false,cancel,NULL);
     if(trace){char endpoint[48],line[144];size_t n=strcspn(path,"?");if(n>=sizeof(endpoint))n=sizeof(endpoint)-1;
         memcpy(endpoint,path,n);endpoint[n]=0;
         snprintf(line,sizeof(line),"[NET] HTTP %s done %u ms (ok=%d)\n",endpoint,plat_now_ms()-begun,ok);plat_log(line);}
     return ok;
 }
 
+bool http_get_peer(const char *host,int port,const char *path,const struct client_identity *id,
+                   int timeout_ms,volatile int *cancel,const unsigned char *expected_peer,
+                   struct http_response *out)
+{
+    return http_get_impl(host,port,true,path,id,timeout_ms,out,false,cancel,expected_peer);
+}
+
 bool http_get_plain_probe(const char *host,int port,const char *path,int timeout_ms,
                           volatile int *cancel,struct http_response *out)
 {
-    return http_get_impl(host,port,false,path,NULL,timeout_ms,out,true,cancel);
+    return http_get_impl(host,port,false,path,NULL,timeout_ms,out,true,cancel,NULL);
 }
 
 void http_response_free(struct http_response *r)

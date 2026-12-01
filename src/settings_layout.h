@@ -1,9 +1,10 @@
 #pragma once
+#include <stdbool.h>
 #include "ui/navigation.h"
 
 enum { SET_RES, SET_FPS, SET_BITRATE, SET_FAST, SET_RENDERER, SET_VSYNC, SET_SOPS, SET_AUDIO, SET_BENCH,
        SET_PRESET, SET_EXIT, SET_DEADZONE, SET_REPORT, SET_PACKET, SET_OVERLAY,
-       SET_LOG_CAPTURE, SET_LOG_VIEW, SET_SLICES, SET_TEST_BITRATE, SET_IMAGE_QUALITY, SET_HISTORY, SET_HISTORY_VIEW, SET_ADVISOR, SET_MDNS, SET_MEMORY, SET_RECOVERY_INFO, SET_NETWORK_INFO, SET_ADAPTIVE, SET_DISPLAY_INFO, SET_DISPLAY_MODE, SET_UI_LAYOUT, SET_LANGUAGE, SET_CPU_LAYOUT, SET_WORKERS, SET_RESTART, SET_SHUTDOWN, SET_USER_PROFILES, SET_AUDIO_MODE, SET_REMOTE_INPUT, SET_SAVE_PROFILE, SET_LAUNCH_COVER, SET_LATENCY_INFO, SET_REFRESH_INTERVAL, SET_UI_SAFE_AREA, SET_CRT_CLARITY, SET_CRT_SETUP, SET_CRT_RESTORE, SET_REFRESH_SMOOTHING, SET_SMOOTHING_STRENGTH, SET_DECODER_BACKEND, SET_CRT_SCALING, SET_CRT_ASPECT, SET_CRT_SCREEN_ADJ, SET_CRT_OUTPUT_STATUS, SET_CRT_RESET, SET_GPU_POST_DEBLOCK, SET_PC_GUIDE, SET_CRT_PRESET, SET_CRT_INTEGER_SCALE, SET_FRAME_PACING, SET_COUNT };
+       SET_LOG_CAPTURE, SET_LOG_VIEW, SET_SLICES, SET_TEST_BITRATE, SET_IMAGE_QUALITY, SET_HISTORY, SET_HISTORY_VIEW, SET_ADVISOR, SET_MDNS, SET_MEMORY, SET_RECOVERY_INFO, SET_NETWORK_INFO, SET_ADAPTIVE, SET_DISPLAY_INFO, SET_DISPLAY_MODE, SET_UI_LAYOUT, SET_LANGUAGE, SET_CPU_LAYOUT, SET_WORKERS, SET_RESTART, SET_SHUTDOWN, SET_USER_PROFILES, SET_AUDIO_MODE, SET_REMOTE_INPUT, SET_SAVE_PROFILE, SET_LAUNCH_COVER, SET_LATENCY_INFO, SET_REFRESH_INTERVAL, SET_UI_SAFE_AREA, SET_CRT_CLARITY, SET_CRT_SETUP, SET_CRT_RESTORE, SET_REFRESH_SMOOTHING, SET_SMOOTHING_STRENGTH, SET_DECODER_BACKEND, SET_CRT_SCALING, SET_CRT_ASPECT, SET_CRT_SCREEN_ADJ, SET_CRT_OUTPUT_STATUS, SET_CRT_RESET, SET_GPU_POST_DEBLOCK, SET_PC_GUIDE, SET_CRT_PRESET, SET_CRT_INTEGER_SCALE, SET_FRAME_PACING, SET_VIDEO_CODEC, SET_SHARED_VIDEO, SET_CPU_OPT, SET_COUNT };
 /* Category IDs are internal context; Home/Library/Stream/Settings own navigation. */
 enum { SETTINGS_PCS, SETTINGS_CONTROLS, SETTINGS_APPEARANCE, SETTINGS_HISTORY,
        SETTINGS_SYSTEM, SETTINGS_DIAGNOSTICS, SETTINGS_STREAM, SETTINGS_VIDEO, SETTINGS_AUDIO, SETTINGS_ABOUT, SETTINGS_GENERAL, SETTINGS_GROUP_COUNT };
@@ -22,7 +23,7 @@ static const struct settings_page_spec settings_pages[MENU_COUNT]={
     {-1,-1,"Settings","Choose an app settings category."},
     {MENU_SETTINGS,SETTINGS_PCS,"Network","Saved PCs, host actions and automatic discovery."},
     {MENU_SETTINGS,SETTINGS_CONTROLS,"Controller","Calibration, disconnect shortcut and Desktop Mode."},
-    {MENU_SETTINGS,SETTINGS_APPEARANCE,"Interface","Appearance, streaming interface, app display and language."},
+    {MENU_SETTINGS,SETTINGS_APPEARANCE,"Interface","Appearance, streaming interface, app display and interface language."},
     {MENU_ADVANCED,SETTINGS_HISTORY,"History and performance","Recent sessions, recording, performance analysis and on-screen statistics."},
     {MENU_SETTINGS,SETTINGS_SYSTEM,"About","Restart the app, reset preferences or manage Xbox power."},
     {MENU_SETTINGS,SETTINGS_DIAGNOSTICS,"Advanced","Session history, performance, technical diagnostics and Aurora Integration."},
@@ -31,20 +32,20 @@ static const struct settings_page_spec settings_pages[MENU_COUNT]={
     {MENU_PCS,SETTINGS_PCS,"Saved and discovered PCs","Choose a saved/discovered PC, add an IP or open host actions."},
     {MENU_APPEARANCE_SCREEN,SETTINGS_APPEARANCE,"Customize Home","Background, accent color, focus motion and menu sounds."},
     {MENU_APPEARANCE_SCREEN,SETTINGS_APPEARANCE,"Streaming interface","Desktop indicator and quick menu style. Applies next session."},
-    {MENU_APPEARANCE_SCREEN,SETTINGS_APPEARANCE,"App display","App rendering resolution and detected physical output are separate."},
+    {MENU_APPEARANCE_SCREEN,SETTINGS_APPEARANCE,"App display","Interface resolution, layout and safe area. The detected Xbox video output is shown separately."},
     {MENU_SYSTEM,SETTINGS_SYSTEM,"Console power","Restart or shut down the Xbox after confirmation."},
-    {MENU_STREAM_ADJUST,SETTINGS_VIDEO,"Decoding","Existing fast decoding, H.264 slices, CPU layout and worker settings."},
+    {MENU_STREAM_ADJUST,SETTINGS_VIDEO,"Decoding","Video codec, shared video frames and decoder settings for the next stream."},
     {MENU_STREAM_ADJUST,SETTINGS_VIDEO,"Stream compatibility","RTP packet size, PC game optimization and bitrate comparisons."},
     {MENU_ADVANCED,SETTINGS_DIAGNOSTICS,"Technical diagnostics","Network metrics, logs, decoder test, UI resources and recovery information."},
     {MENU_TECHNICAL,SETTINGS_DIAGNOSTICS,"Logs and report","Diagnostic capture, log viewer and post-session report."},
     {MENU_SYSTEM,SETTINGS_SYSTEM,"Restart app","Save preferences and reopen this app. Does not restart the Xbox."},
     {MENU_SYSTEM,SETTINGS_SYSTEM,"Reset app settings","Reset preferences; keep saved PCs, pairing and named profiles."},
     {MENU_PCS,SETTINGS_PCS,"Host details","Name, software, endpoint, pairing and advertised capabilities."},
-    {MENU_PCS,SETTINGS_PCS,"Connection test","Validate the endpoint and recover the same PC on the LAN."},
+    {MENU_PCS,SETTINGS_PCS,"Connection diagnostics","Check your console network, PC, pairing and controller."},
     {MENU_SYSTEM,SETTINGS_ABOUT,"Credits and licenses","MoonX360, upstream credits and bundled open-source components."},
     {MENU_ADVANCED,SETTINGS_DIAGNOSTICS,"Aurora Integration","Create and manage direct game shortcuts for Aurora."},
     {MENU_ADVANCED,SETTINGS_DIAGNOSTICS,"Artwork Cache","Persistent Sunshine artwork, refresh and disk usage."},
-    {MENU_STREAM_ADJUST,SETTINGS_VIDEO,"Video Refresh & Recovery","Experimental periodic IDR requests. Automatic error recovery stays enabled."},
+    {MENU_STREAM_ADJUST,SETTINGS_VIDEO,"Video Refresh & Recovery","Optional periodic full-picture requests. Automatic error recovery stays enabled."},
     {MENU_ADVANCED,SETTINGS_DIAGNOSTICS,"Decoder","Choose the decoder before connecting. System GPU is unavailable in this build; Auto uses FFmpeg."},
     {MENU_STREAM_ADJUST,SETTINGS_VIDEO,"CRT Picture","Scaling filter, clarity, aspect ratio, screen adjustment and output status for CRT displays."},
     {MENU_CONTROLS,SETTINGS_CONTROLS,"Shortcuts","Controller shortcuts for session disconnect and PC Guide emulation."},
@@ -81,7 +82,8 @@ static const struct settings_menu_entry settings_entries[]={
     {MENU_POWER,SET_RESTART,-1}, {MENU_POWER,SET_SHUTDOWN,-1},
     {MENU_STREAM_ADJUST,-1,MENU_DECODER}, {MENU_STREAM_ADJUST,-1,MENU_NETWORK}, {MENU_STREAM_ADJUST,-1,MENU_VIDEO_REFRESH}, {MENU_ADVANCED,-1,MENU_TECHNICAL},
     {MENU_ADVANCED,-1,MENU_AURORA}, {MENU_ADVANCED,-1,MENU_ARTWORK_CACHE}, {MENU_ADVANCED,-1,MENU_FILE_EXPLORER},
-    {MENU_DECODER,SET_FAST,-1}, {MENU_DECODER,SET_SLICES,-1}, {MENU_DECODER,SET_CPU_LAYOUT,-1}, {MENU_DECODER,SET_WORKERS,-1},
+    {MENU_DECODER,SET_VIDEO_CODEC,-1}, {MENU_DECODER,SET_SHARED_VIDEO,-1},
+    {MENU_DECODER,SET_FAST,-1}, {MENU_DECODER,SET_SLICES,-1}, {MENU_DECODER,SET_CPU_LAYOUT,-1}, {MENU_DECODER,SET_WORKERS,-1}, {MENU_DECODER,SET_CPU_OPT,-1},
     {MENU_NETWORK,SET_PACKET,-1}, {MENU_NETWORK,SET_SOPS,-1}, {MENU_NETWORK,SET_TEST_BITRATE,-1},
     {MENU_TECHNICAL,SET_NETWORK_INFO,-1}, {MENU_TECHNICAL,SET_LATENCY_INFO,-1}, {MENU_TECHNICAL,-1,MENU_LOGGING},
     {MENU_TECHNICAL,SET_BENCH,-1}, {MENU_TECHNICAL,SET_MEMORY,-1}, {MENU_TECHNICAL,SET_RECOVERY_INFO,-1}, {MENU_TECHNICAL,SET_FRAME_PACING,-1},
@@ -99,16 +101,22 @@ static const struct settings_menu_entry settings_entries[]={
     {MENU_CRT_PICTURE,SET_CRT_PRESET,-1},
     {MENU_ADVANCED,-1,MENU_DECODER_BACKEND}, {MENU_DECODER_BACKEND,SET_DECODER_BACKEND,-1}
 };
+static bool settings_child_hidden_for_platform(int child,bool xbox)
+{
+    return child==MENU_DECODER_BACKEND || child==MENU_VIDEO_REFRESH ||
+           (child==MENU_DECODER && !xbox);
+}
+
 #define SETTINGS_ENTRY_COUNT ((int)(sizeof(settings_entries)/sizeof(settings_entries[0])))
 static int settings_kind(int id)
 {
     switch(id) {
-    case SET_PRESET:case SET_LAUNCH_COVER:return UI_OPTION_CYCLE; /* Left/Right inline; A opens details. */
+    case SET_PRESET:case SET_LAUNCH_COVER:return UI_OPTION_CYCLE;
     case SET_USER_PROFILES:case SET_HISTORY_VIEW:case SET_ADVISOR:case SET_LOG_VIEW:case SET_MEMORY:case SET_NETWORK_INFO:case SET_LATENCY_INFO:case SET_CRT_SCREEN_ADJ:case SET_CRT_OUTPUT_STATUS:return UI_OPTION_OPEN;
     case SET_CRT_SETUP:case SET_CRT_RESTORE:case SET_CRT_RESET:case SET_SAVE_PROFILE:case SET_BENCH:case SET_RESTART:case SET_SHUTDOWN:return UI_OPTION_ACTION;
     case SET_REMOTE_INPUT:case SET_DEADZONE:return UI_OPTION_OPEN;
     case SET_RECOVERY_INFO:case SET_DISPLAY_INFO:return UI_OPTION_INFO;
-    case SET_FAST:case SET_VSYNC:case SET_SOPS:case SET_AUDIO:case SET_REPORT:
+    case SET_FAST:case SET_SHARED_VIDEO:case SET_VSYNC:case SET_SOPS:case SET_AUDIO:case SET_REPORT:
     case SET_CRT_CLARITY:case SET_CRT_INTEGER_SCALE:case SET_LOG_CAPTURE:case SET_HISTORY:case SET_MDNS:case SET_GPU_POST_DEBLOCK:case SET_PC_GUIDE:return UI_OPTION_TOGGLE;
     default:return UI_OPTION_CYCLE;
     }

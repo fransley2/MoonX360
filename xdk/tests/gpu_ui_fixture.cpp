@@ -6,6 +6,7 @@
 #include <vector>
 #include "../src/ui/ui.h"
 #include "../src/ui/draw.h"
+#include "../src/ui/hub_background.h"
 #include "../src/ui/cover_cache.h"
 #include "../src/system_ui.h"
 #include "../src/launch_cover.h"
@@ -96,7 +97,12 @@ struct D3DDevice {
     void Present(void*,void*,void*,void*){presents++;}
 };
 static bool guide;
-static bool gfx_system_ui_active(){return guide;}
+/* guide_flip>0: the Guide opens on that system-UI query (e.g. 2 = after the
+ * draw check, before Present), reproducing the draw/Present race. */
+static int guide_flip;
+static bool gfx_system_ui_active(){if(guide_flip>0 && --guide_flip==0)guide=true;return guide;}
+static volatile LONG system_ui_overwrote;
+#include "../src/ui/present_stats.h"
 static bool gfx_fence_pending(DWORD f){return f && pending;}
 static void gfx_wait_fence(D3DDevice *d,DWORD f){d->BlockOnFence(f);}
 bool gfx_ui_ready(void);
@@ -211,6 +217,23 @@ int main() {
     assert(ui_focus_tick(0));unsigned before_motion=presents,before_motion_uploads=uploads;ui_present();assert(presents==before_motion); // pending prior fence
     assert(ui_focus_tick(120));guide=true;pending=false;ui_present();assert(presents==before_motion);
     assert(ui_focus_tick(160));guide=false;ui_present();assert(presents==before_motion+1);
+    // Guide opens between drawing and Present: the frame never reached the screen,
+    // so the redraw must stay pending (before, the flag kept its old value and the
+    // menu stayed on the Guide's black clear after it closed).
+    {struct ui_present_stats st;gfx_ui_present_stats(&st);unsigned hidden0=st.outcome[UI_PRESENT_DRAWN_HIDDEN],rec0=st.recoveries;
+     pending=false;guide_flip=2;unsigned before=presents;ui_present();
+     assert(presents==before && guide && !owned && gfx_ui_present_pending());
+     gfx_ui_present_stats(&st);assert(st.outcome[UI_PRESENT_DRAWN_HIDDEN]==hidden0+1);
+     ui_present();gfx_ui_present_stats(&st);assert(st.outcome[UI_PRESENT_SKIP_SYSTEM_UI]>=1 && presents==before);
+     guide=false;pending=false;tick+=40;ui_present();
+     assert(presents==before+1 && !gfx_ui_present_pending());
+     gfx_ui_present_stats(&st);assert(st.recoveries==rec0+1 && st.last_recovery_ms==40 && st.attempts==st.outcome[UI_PRESENT_SUBMITTED]+ui_present_skipped_total(&st));}
+    // Guide closed over an idle menu (no ui_present while it was open): its black
+    // clear replaced the menu, so the menu repaints without waiting for input.
+    {pending=false;InterlockedExchange(&system_ui_overwrote,1);assert(gfx_ui_present_pending());
+     unsigned before=presents;ui_present();assert(presents==before+1 && !gfx_ui_present_pending() && !system_ui_overwrote);
+     guide=true;InterlockedExchange(&system_ui_overwrote,1);assert(!gfx_ui_present_pending()); // still open: wait, never block
+     guide=false;pending=false;assert(gfx_ui_present_pending());ui_present();assert(presents==before+2);}
     ui_focus_tick(176); // Retained unchanged covers may already have completed their fade.
     ui_focus_tick(220);ui_present();
     for(unsigned ms=236;ms<1200 && ui_focus_tick(ms);ms+=40){pending=false;ui_present();}
@@ -287,6 +310,34 @@ int main() {
     launch_end();assert(allocations==releases);
     fail_create=true;launch_begin(5000,false);assert(!launch_prepare());fail_create=false;
     owner=gfx_begin();gfx_launch_draw(owner,false);gfx_end();assert(launch_active());launch_end();assert(allocations==releases);
+    ui_draw_enable(true);ui_set_motion(true);
+    canvas_t *menu=ui_canvas();
+    ui_draw_begin(menu);ui_tab_indicator(menu,3,80,70,42,3,1,0xff10ee80);
+    ui_draw_begin(menu);ui_tab_indicator(menu,3,200,70,90,3,1,0xff10ee80);
+    ui_fill(menu,10,150,100,20,0xffffffff);
+    tick+=100;pending=false;ui_present();
+    assert(gfx_ui_present_pending());
+    tick+=150;pending=false;ui_present();
+    assert(!gfx_ui_present_pending());
+    int menu_count;const auto *menu_commands=ui_draw_commands(&menu_count);
+    assert(menu_count==2 && menu_commands[0].x==200 && menu_commands[1].y==150);
+    gfx_release_ui_textures();
+
+    ui_set_theme(1);ui_set_backdrop(0);
+    hub_background_set_budget(0);
+    const ui_setting options[]={{"Theme","Aurora",""}};
+    ui_draw_settings_page("Appearance",options,1,0);
+    unsigned baseline_presents=presents;
+    pending=false;ui_present();assert(presents==baseline_presents+1);
+    unsigned reuse_uploads=uploads,reuse_allocations=allocations;
+    pending=false;tick+=16;
+    assert(gfx_ui_present_pending());
+    ui_present();assert(presents==baseline_presents+2);
+    assert(uploads==reuse_uploads && allocations==reuse_allocations);
+    pending=false;ui_set_motion(false);tick+=16;
+    assert(!gfx_ui_present_pending());
+    gfx_release_ui_textures();hub_background_release();assert(allocations==releases);
+    puts("PASS: active Settings background schedules a retained Present, reuses both textures and settles just the tab indicator.");
     puts("PASS: actual opening GPU handoff, bounded retained resources, no per-frame allocations, first frame/5s/250ms/early reveal/cancel/error/static/consecutive sessions and fence-safe release");
     printf("PASS: actual GPU menu commands, glyph batching, cache generation, shader/allocation/upload fallback, atlas, fences, repeated cleanup, navigation, empty library and 720/1080 scaling.\n");
 }

@@ -1,6 +1,7 @@
 #include "crypto.h"
 #include "config.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -28,6 +29,7 @@
 
 static mbedtls_entropy_context entropy;
 static mbedtls_ctr_drbg_context drbg;
+static bool rng_seeded;
 
 /* Called by mbedTLS (MBEDTLS_ENTROPY_HARDWARE_ALT), which is C even when this
  * file is compiled as C++ (SDK build). */
@@ -174,13 +176,17 @@ static int hmac_rng_yield(void *p, unsigned char *out, size_t len)
 
 #ifdef _XBOX
 static CRITICAL_SECTION shared_rng_lock;
+static bool rng_lock_initialized;
 #endif
 int crypto_rng_callback(void *context,unsigned char *out,size_t len)
 {
 #ifdef _XBOX
+    if (!rng_lock_initialized)
+        return MBEDTLS_ERR_CTR_DRBG_ENTROPY_SOURCE_FAILED;
     EnterCriticalSection(&shared_rng_lock);
 #endif
-    int result=mbedtls_ctr_drbg_random((mbedtls_ctr_drbg_context*)context,out,len);
+    int result = rng_seeded ? mbedtls_ctr_drbg_random((mbedtls_ctr_drbg_context *)context, out, len)
+                            : MBEDTLS_ERR_CTR_DRBG_ENTROPY_SOURCE_FAILED;
 #ifdef _XBOX
     LeaveCriticalSection(&shared_rng_lock);
 #endif
@@ -196,19 +202,32 @@ static int ctr_rng_yield(void *p, unsigned char *out, size_t len)
 bool crypto_init(void)
 {
 #ifdef _XBOX
-    InitializeCriticalSection(&shared_rng_lock);
+    if (!rng_lock_initialized) {
+        InitializeCriticalSection(&shared_rng_lock);
+        rng_lock_initialized = true;
+    }
+    EnterCriticalSection(&shared_rng_lock);
 #endif
-    unsigned char personal[16];
-    uint64_t tb = timestamp();
+    if (!rng_seeded) {
+        unsigned char personal[16] = {0};
+        uint64_t tb = timestamp();
 
-    /* Personalise with the console's MAC so two consoles never share a stream. */
-    memset(personal, 0, sizeof(personal));
-    get_mac(personal);
-    memcpy(personal + 8, &tb, sizeof(tb));
+        /* Personalise with the console's MAC so two consoles never share a stream. */
+        get_mac(personal);
+        memcpy(personal + 8, &tb, sizeof(tb));
 
-    mbedtls_entropy_init(&entropy);
-    mbedtls_ctr_drbg_init(&drbg);
-    return mbedtls_ctr_drbg_seed(&drbg, mbedtls_entropy_func, &entropy, personal, sizeof(personal)) == 0;
+        mbedtls_entropy_init(&entropy);
+        mbedtls_ctr_drbg_init(&drbg);
+        rng_seeded = mbedtls_ctr_drbg_seed(&drbg, mbedtls_entropy_func, &entropy, personal, sizeof(personal)) == 0;
+        if (!rng_seeded) {
+            mbedtls_ctr_drbg_free(&drbg);
+            mbedtls_entropy_free(&entropy);
+        }
+    }
+#ifdef _XBOX
+    LeaveCriticalSection(&shared_rng_lock);
+#endif
+    return rng_seeded;
 }
 
 mbedtls_ctr_drbg_context *crypto_drbg(void)
@@ -305,22 +324,81 @@ out:
     return ok;
 }
 
-bool crypto_load_identity(struct client_identity *id, void (*status)(const char *msg))
+void crypto_free_identity(struct client_identity *id)
 {
-    size_t cert_len, key_len;
+    mbedtls_x509_crt_free(&id->cert);
+    mbedtls_pk_free(&id->key);
+    free(id->cert_pem);
+    id->cert_pem = NULL;
+}
+
+#ifdef _XBOX
+static bool save_new_identity(const char *cert, size_t cert_len, const char *key, size_t key_len)
+{
+    const char *dir = storage_dir();
+    if (!dir)
+        return false;
+    char cert_path[128], key_path[128], cert_stage[128], key_stage[128];
+    snprintf(cert_path, sizeof(cert_path), "%s\\%s", dir, CERT_FILE);
+    snprintf(key_path, sizeof(key_path), "%s\\%s", dir, KEY_FILE);
+    snprintf(cert_stage, sizeof(cert_stage), "%s\\%s.new", dir, CERT_FILE);
+    snprintf(key_stage, sizeof(key_stage), "%s\\%s.new", dir, KEY_FILE);
+    /* The XDK CRT rename fails if the destination exists. A restored file
+     * can therefore never be replaced by the first-run worker. */
+    bool cert_saved = storage_write(CERT_FILE ".new", cert, cert_len) &&
+                      storage_write(KEY_FILE ".new", key, key_len) &&
+                      rename(cert_stage, cert_path) == 0;
+    bool saved = cert_saved && rename(key_stage, key_path) == 0;
+    if (!saved) {
+        if (cert_saved)
+            remove(cert_path);
+        remove(cert_stage);
+        remove(key_stage);
+    }
+    return saved;
+}
+#endif
+
+enum crypto_identity_result crypto_load_identity(struct client_identity *id, bool allow_generation)
+{
+    size_t cert_len = 0, key_len = 0;
     char *key_pem;
+    enum crypto_identity_result result = CRYPTO_IDENTITY_FAILED;
 
     mbedtls_x509_crt_init(&id->cert);
     mbedtls_pk_init(&id->key);
+    errno = 0;
     id->cert_pem = storage_read(CERT_FILE, &cert_len);
+    bool cert_missing = !id->cert_pem && errno == ENOENT;
+    errno = 0;
     key_pem = storage_read(KEY_FILE, &key_len);
+    bool key_missing = !key_pem && errno == ENOENT;
+    bool generated = false;
+#ifdef _XBOX
+    bool recover_pending=false;
+    if(id->cert_pem && key_missing) {
+        /* The certificate is promoted first on a clean install. A verified
+         * staged key can complete that interrupted transaction. */
+        key_pem=storage_read(KEY_FILE ".new",&key_len);
+        recover_pending=key_pem!=NULL;
+    }
+#endif
 
     if (id->cert_pem == NULL || key_pem == NULL) {
         unsigned char seed[32];
         bool from_fuses, ok;
 
-        free(id->cert_pem);
-        free(key_pem);
+        /* A partial or unreadable identity may belong to a paired install. */
+        if ((!cert_missing || !key_missing)
+#ifndef _XBOX
+            && storage_dir()
+#endif
+        )
+            goto done;
+        if (!allow_generation) {
+            result = CRYPTO_IDENTITY_MISSING;
+            goto done;
+        }
 
         from_fuses = derive_console_seed(seed);
         if (from_fuses) {
@@ -328,48 +406,65 @@ bool crypto_load_identity(struct client_identity *id, void (*status)(const char 
              * survives reboots even without a USB stick. */
             mbedtls_hmac_drbg_context hmac;
 
-            if (status)
-                status("Creating this console's client certificate (same every boot, takes a moment)...");
             mbedtls_hmac_drbg_init(&hmac);
             ok = mbedtls_hmac_drbg_seed_buf(&hmac, mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), seed, sizeof(seed)) == 0 &&
                  generate_identity(hmac_rng_yield, &hmac, &id->cert_pem, &key_pem);
             mbedtls_hmac_drbg_free(&hmac);
             memset(seed, 0, sizeof(seed));
         } else {
-            if (status)
-                status("Generating client certificate (RSA-2048). This can take a minute...");
             ok = generate_identity(ctr_rng_yield, &drbg, &id->cert_pem, &key_pem);
         }
-        if (!ok) {
-            if (status)
-                status("Could not generate the client certificate.");
-            return false;
-        }
+        if (!ok)
+            goto done;
 
         cert_len = strlen(id->cert_pem);
         key_len = strlen(key_pem);
-        /* Saving just skips regeneration next boot (and is required when the
-         * fuses couldn't be read, or pairing is lost at power-off). */
-        if (!storage_write(CERT_FILE, id->cert_pem, cert_len) || !storage_write(KEY_FILE, key_pem, key_len)) {
-            if (status && !from_fuses)
-                status("Couldn't save the certificate to USB; you'll need to pair again after a reboot.");
-        }
+        generated = true;
     }
 
     /* mbedTLS needs the trailing NUL counted in PEM lengths. */
     if (mbedtls_x509_crt_parse(&id->cert, (unsigned char *)id->cert_pem, cert_len + 1) != 0 ||
 #if MBEDTLS_VERSION_MAJOR >= 3
         mbedtls_pk_parse_key(&id->key, (unsigned char *)key_pem, key_len + 1, NULL, 0,
-                             mbedtls_ctr_drbg_random, &drbg) != 0) {
+                             crypto_rng_callback, &drbg) != 0)
 #else
-        mbedtls_pk_parse_key(&id->key, (unsigned char *)key_pem, key_len + 1, NULL, 0) != 0) {
+        mbedtls_pk_parse_key(&id->key, (unsigned char *)key_pem, key_len + 1, NULL, 0) != 0)
 #endif
-        free(key_pem);
-        if (status)
-            status("Stored client certificate is unreadable. Delete client.pem and key.pem to regenerate.");
-        return false;
+        goto done;
+#if MBEDTLS_VERSION_MAJOR >= 3
+    if(mbedtls_pk_check_pair(&id->cert.pk,&id->key,crypto_rng_callback,&drbg)!=0)
+#else
+    if(mbedtls_pk_check_pair(&id->cert.pk,&id->key)!=0)
+#endif
+        goto done;
+#ifdef _XBOX
+    if(recover_pending) {
+        const char *dir=storage_dir();
+        char pending[128],target[128];
+        if(!dir)goto done;
+        snprintf(pending,sizeof(pending),"%s\\%s.new",dir,KEY_FILE);
+        snprintf(target,sizeof(target),"%s\\%s",dir,KEY_FILE);
+        if(rename(pending,target)!=0)goto done;
     }
-    memset(key_pem, 0, key_len);
-    free(key_pem);
-    return true;
+#endif
+    if (generated) {
+#ifdef _XBOX
+        if (!save_new_identity(id->cert_pem, cert_len, key_pem, key_len))
+            goto done;
+#else
+        /* Keep the fuse-derived identity usable on libxenon without USB. */
+        storage_write(CERT_FILE, id->cert_pem, cert_len);
+        storage_write(KEY_FILE, key_pem, key_len);
+#endif
+    }
+    result = generated ? CRYPTO_IDENTITY_GENERATED : CRYPTO_IDENTITY_LOADED;
+
+done:
+    if (key_pem) {
+        memset(key_pem, 0, key_len);
+        free(key_pem);
+    }
+    if (result != CRYPTO_IDENTITY_LOADED && result != CRYPTO_IDENTITY_GENERATED)
+        crypto_free_identity(id);
+    return result;
 }

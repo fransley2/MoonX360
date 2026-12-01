@@ -1038,6 +1038,14 @@ bool update_journal_has_previous(const char *root_dir)
     return update_check_xex2_header(prev_path, NULL);
 }
 
+static bool file_matches_sha(const char *path, const struct update_embedded_payload *emb)
+{
+    char sha[65];
+    uint64_t size = 0;
+    return update_sha256_file(path, sha, &size, NULL, NULL, NULL) &&
+           size == emb->size && strcmp(sha, emb->sha256_hex) == 0;
+}
+
 bool update_journal_ensure_embedded_runtime(const char *root_dir, const char *pub_hex,
                                             const struct update_embedded_payload *emb,
                                             bool force_recover,
@@ -1076,26 +1084,58 @@ bool update_journal_ensure_embedded_runtime(const char *root_dir, const char *pu
 
     runtime_ok = update_check_xex2_header(app_path, NULL);
     update_journal_init(&j);
-    journal_loaded = update_journal_load(&j, root_dir, pub_hex, emb->build_id, trace, ctx) && j.valid;
+    /* Compare against the installed journal, before applying the new build's
+     * version floor. Otherwise loading adds the new ID to highest_build and
+     * an older runtime is always mistaken for an equal or newer one. */
+    journal_loaded = update_journal_load(&j, root_dir, pub_hex, 0, trace, ctx) && j.valid;
 
     if (!force_recover && runtime_ok) {
-        if (!journal_loaded) {
+        bool known = journal_loaded && j.existed;
+        int installed = known ? j.active_build : 0;
+        char why[160];
+
+        /* prepare_launch owns staged/trial/rollback transitions. */
+        if (known && (j.phase == UPD_PHASE_STAGED || j.phase == UPD_PHASE_SWAPPING ||
+                      j.phase == UPD_PHASE_TRIAL || j.phase == UPD_PHASE_ROLLBACK ||
+                      j.phase == UPD_PHASE_MANUAL_ROLLBACK)) {
             update_journal_free(&j);
             return true;
         }
-        /* Keep newer installed build, in-progress staged/trial update, or explicit rollback. */
-        if (j.highest_build >= emb->build_id || j.active_build >= emb->build_id ||
-            j.phase == UPD_PHASE_STAGED || j.phase == UPD_PHASE_SWAPPING ||
-            j.phase == UPD_PHASE_TRIAL || j.phase == UPD_PHASE_MANUAL_ROLLBACK) {
+        /* A newer verified OTA runtime is installed. */
+        if (installed > emb->build_id) {
+            snprintf(why, sizeof(why), "keeping installed runtime build %d (embedded %d is older)",
+                     installed, emb->build_id);
+            emit_trace(trace, ctx, why);
             update_journal_free(&j);
             return true;
         }
-        if (j.existed && j.phase == UPD_PHASE_GOOD && emb->build_id > j.highest_build)
-            upgrade_from_embedded = true;
-        else {
+        if (installed == emb->build_id &&
+            file_matches_sha(app_path, emb)) {
             update_journal_free(&j);
             return true;
         }
+        /* The user or the launcher rolled back from this build (or a newer
+         * one): the persisted high-water mark is above the active runtime. */
+        if (known && installed < emb->build_id && j.highest_build >= emb->build_id) {
+            snprintf(why, sizeof(why), "keeping rolled-back runtime build %d (highest %d >= embedded %d)",
+                     installed, j.highest_build, emb->build_id);
+            emit_trace(trace, ctx, why);
+            update_journal_free(&j);
+            return true;
+        }
+        /* Same-ID rebuilds: the runtime moved aside by the last rollback is
+         * exactly this payload. */
+        if (known && file_matches_sha(fail_path, emb)) {
+            emit_trace(trace, ctx, "keeping rolled-back runtime (embedded payload equals moonx360.failed.bin)");
+            update_journal_free(&j);
+            return true;
+        }
+        snprintf(why, sizeof(why), "installed runtime build %d differs from embedded build %d (%s); replacing",
+                 installed, emb->build_id,
+                 !known ? "no valid journal" :
+                 installed < emb->build_id ? "older build" : "same build, different SHA-256");
+        emit_trace(trace, ctx, why);
+        upgrade_from_embedded = true;
     }
 
     if (!update_sha256_bytes(emb->data, emb->data_len, sha) || strcmp(sha, emb->sha256_hex) != 0) {

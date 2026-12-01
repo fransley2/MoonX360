@@ -222,10 +222,10 @@ static void fe_draw_preview_pane(canvas_t *cv, const struct fe_model *m, float p
     iy += 24;
     {
         char attr[32];
-        snprintf(attr, sizeof(attr), "%s%s%s",
-                 e->is_readonly ? "RO " : "RW ",
-                 e->is_hidden ? "Hidden " : "",
-                 e->is_system ? "Sys" : "");
+        snprintf(attr, sizeof(attr), "%s%s%s%s%s",
+                 e->is_readonly ? "RO" : "RW",
+                 e->is_hidden ? " " : "", e->is_hidden ? ui_translate("Hidden") : "",
+                 e->is_system ? " " : "", e->is_system ? "Sys" : "");
         fe_txt(cv, FONT_REGULAR, 15, px + 16, iy, 88, DS_TEXT_MUTED, ui_translate("Flags"));
         fe_txt(cv, FONT_REGULAR, 15, px + 104, iy, pw - 120, DS_TEXT_MUTED, attr);
     }
@@ -528,12 +528,13 @@ void fe_view_draw_properties_modal(const struct fe_model *m, const struct fe_ent
     fe_txt(cv, FONT_BOLD, 22, mx + 74, my + 52, mw - 100, DS_TEXT_PRIMARY, ui_translate("Properties"));
     ui_fill(cv, FE_SI(mx + 20), FE_SI(my + 74), FE_SI(mw - 40), 1, WITH_ALPHA(DS_BORDER_SUBTLE, 120));
 
-    char sbuf[32], dbuf[32], abuf[48];
+    char sbuf[32], dbuf[32], abuf[160];
     if (e->is_dir) snprintf(sbuf, sizeof(sbuf), "--");
     else fe_format_size(e->size, sbuf, sizeof(sbuf));
     fe_format_date(e->mtime_sec, dbuf, sizeof(dbuf));
-    snprintf(abuf, sizeof(abuf), "%s%s%s", e->is_readonly ? "Read-only " : "Writable ",
-             e->is_hidden ? "| Hidden " : "", e->is_system ? "| System" : "");
+    snprintf(abuf, sizeof(abuf), "%s%s%s%s%s", ui_translate(e->is_readonly ? "Read-only" : "Writable"),
+             e->is_hidden ? " | " : "", e->is_hidden ? ui_translate("Hidden") : "",
+             e->is_system ? " | " : "", e->is_system ? ui_translate("System") : "");
 
     const char *keys[] = {"Name", "Path", "Type", "Size", "Modified", "Attributes"};
     const char *vals[] = {e->name, full_path ? full_path : "", ui_translate(e->type_label), sbuf, dbuf, abuf};

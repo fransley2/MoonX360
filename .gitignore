@@ -5,6 +5,8 @@
 !/LICENSE
 !/THIRD_PARTY_NOTICES.md
 !/CONTRIBUTING.md
+!/CLAUDE.md
+!/AGENTS.md
 !/README.md
 !/README.pt-BR.md
 !/README.es.md
@@ -37,6 +39,10 @@
 !/docs/INPUT_POLLING_AB_XBOX360.md
 !/docs/FPS_CADENCE_INVESTIGATION.md
 !/docs/H264_CORRUPTION_DIAGNOSTIC.md
+!/docs/UI_REVIEW_NATIVE_20261130.md
+!/docs/MOONLIGHT360_V050_BACKPORT.md
+!/docs/PERF_ML360_V061_20261130.md
+!/docs/I18N_IDIOMA_AUTOMATICO_20261130.md
 !/docs/SYSTEM_GPU_DECODER_AUDIT.md
 !/docs/VMX128_AB_EXPERIMENT.md
 !/docs/VMX128_NATIVE_RESULTS_20261112.md
@@ -53,6 +59,7 @@
 !/docs/UPDATES.md
 !/docs/VALIDATION_v0.2.6.json
 !/docs/RELEASE_NOTES_v0.2.4.md
+!/docs/RELEASE_NOTES_v0.2.7.md
 
 # Downloaded dependency trees, SDKs, and generated build output.
 /xdk/deps/

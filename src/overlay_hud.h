@@ -65,6 +65,8 @@ struct overlay_sysgpu_telemetry {
     char recovery_state[24];
 };
 
+#define OVERLAY_DECODE_SAMPLES 64
+
 struct overlay_telemetry {
     int mode;       /* enum overlay_mode */
     int dev_page;   /* 0 or 1 when Developer mode paginates */
@@ -85,6 +87,8 @@ struct overlay_telemetry {
 
     /* Decode latency (EMA + windowed percentiles) */
     uint32_t avg_decode_us;
+    unsigned decode_history_count;
+    uint32_t decode_history_us[OVERLAY_DECODE_SAMPLES];
     bool percentiles_valid;
     uint32_t decode_window_samples;
     uint32_t decode_p50_us;
@@ -128,6 +132,7 @@ struct overlay_telemetry {
     bool in_recovery;
     bool fast_decode;
     int decode_threads;
+    bool mpeg2;
     int slices;
     bool pipeline_cached;
     bool shader_fast;
@@ -144,6 +149,7 @@ struct overlay_telemetry {
     int requested_h;
     int actual_w;
     int actual_h;
+    int display_w, display_h;
     float display_hz;
     char backend_name[24]; /* "FFmpeg" or "System GPU" */
 
@@ -495,7 +501,7 @@ static inline void overlay_measure_panel(const struct overlay_telemetry *t, int 
         int w = pad * 2;
         w += font_text_width(FONT_REGULAR, f_lbl, "FPS") + 5 + font_text_width_tabular(FONT_BOLD, f_val, fps_v);
         w += div_gap;
-        w += font_text_width(FONT_REGULAR, f_lbl, "Decode") + 5 + font_text_width_tabular(FONT_BOLD, f_val, dec_v);
+        w += font_text_width(FONT_REGULAR, f_lbl, t->mpeg2 ? "MPEG-2" : "Decode") + 5 + font_text_width_tabular(FONT_BOLD, f_val, dec_v);
         if (rtt_v[0]) {
             w += div_gap;
             w += font_text_width(FONT_REGULAR, f_lbl, "RTT") + 5 + font_text_width_tabular(FONT_BOLD, f_val, rtt_v);
@@ -518,14 +524,14 @@ static inline void overlay_measure_panel(const struct overlay_telemetry *t, int 
             /* CRT 4:3 dedicated 2-column layout with readable 480p typography */
             int w = 352;
             if (w > max_w) w = overlay_align32(max_w - 31);
-            int h = 198 + (has_alert ? 28 : 0);
+            int h = 198 + (has_alert ? 28 : 0) + (t->decode_history_count ? 74 : 0);
             if (out_w) *out_w = w;
             if (out_h) *out_h = h;
             return;
         }
         int w = 320;
         if (w > max_w) w = overlay_align32(max_w - 31);
-        int h = 144 + (has_alert ? 20 : 0);
+        int h = 144 + (has_alert ? 20 : 0) + (t->decode_history_count ? 70 : 0);
         if (out_w) *out_w = w;
         if (out_h) *out_h = h;
         return;
@@ -568,6 +574,40 @@ static inline void overlay_draw_kv(canvas_t *c, int x, int w, int baseline_y,
     font_draw_tabular(c, FONT_BOLD, val_px, vx, baseline_y, val_color, value);
 }
 
+static inline void overlay_draw_decode_history(canvas_t *c, const struct overlay_telemetry *t,
+                                               int pad, int width, bool crt)
+{
+    unsigned count=t->decode_history_count;
+    if (count < 1 || count > OVERLAY_DECODE_SAMPLES) return;
+
+    const int top=c->h-54, bottom=c->h-25;
+    const float text_px=crt?15.0f:11.0f;
+    const double budget_us=t->target_fps>0 ? 1000000.0/t->target_fps : 1000000.0/60.0;
+    const double ceiling_us=budget_us*2;
+    char label[96];
+    snprintf(label,sizeof(label),"Decode / frame   %.2f ms budget",budget_us/1000.0);
+    font_draw(c,FONT_REGULAR,text_px,pad,top-5,DS_TEXT_MUTED,label);
+    cv_fill(c,pad,top,width,bottom-top+1,0xFF1B242B);
+    cv_fill(c,pad,(top+bottom)/2,width,1,DS_STATUS_WARN);
+    int px=0,py=0;
+    for (unsigned i=0;i<count;i++) {
+        const int x=pad+(int)((width-1)*(OVERLAY_DECODE_SAMPLES-count+i)/(OVERLAY_DECODE_SAMPLES-1));
+        double sample=t->decode_history_us[i];
+        if (sample>ceiling_us) sample=ceiling_us;
+        const int y=bottom-(int)((bottom-top)*sample/ceiling_us);
+        const uint32_t color=t->decode_stale?DS_TEXT_MUTED:
+            t->decode_history_us[i]>budget_us?DS_STATUS_WARN:DS_STATUS_OK;
+        if (i) cv_line(c,(float)px,(float)py,(float)x,(float)y,1.5f,color);
+        else cv_fill(c,x,y,1,1,color);
+        px=x;py=y;
+    }
+    if (t->display_w>0 && t->display_h>0)
+        snprintf(label,sizeof(label),"Output %dx%d   |   Dropped %u",t->display_w,t->display_h,(unsigned)t->dropped);
+    else
+        snprintf(label,sizeof(label),"Dropped %u",(unsigned)t->dropped);
+    font_draw(c,FONT_REGULAR,text_px,pad,c->h-7,DS_TEXT_MUTED,label);
+}
+
 static inline void overlay_render_panel(canvas_t *c, const struct overlay_telemetry *t, int layout_w)
 {
     if (!c || !c->px || !t || t->mode <= OVERLAY_OFF) return;
@@ -597,7 +637,7 @@ static inline void overlay_render_panel(canvas_t *c, const struct overlay_teleme
         cv_fill(c, pen + div_gap / 2, 8, 1, h - 16, DIV);
         pen += div_gap;
 
-        pen = font_draw(c, FONT_REGULAR, f_lbl, pen, base_y, DS_TEXT_MUTED, "Decode") + 5;
+        pen = font_draw(c, FONT_REGULAR, f_lbl, pen, base_y, DS_TEXT_MUTED, t->mpeg2 ? "MPEG-2" : "Decode") + 5;
         pen = font_draw_tabular(c, FONT_BOLD, f_val, pen, base_y, overlay_decode_color(t), dec_v);
 
         if (rtt_v[0]) {
@@ -681,7 +721,7 @@ static inline void overlay_render_panel(canvas_t *c, const struct overlay_teleme
             cv_fill(c, pad, cursor_y, inner_w, 1, DIV);
             int fy = cursor_y + 20;
             char footer[96];
-            const char *backend = t->backend_name[0] ? t->backend_name : "FFmpeg";
+            const char *backend = t->mpeg2 ? "MPEG-2" : t->backend_name[0] ? t->backend_name : "FFmpeg";
             if (t->actual_w > 0 && t->actual_h > 0 && t->requested_w > 0 && t->requested_h > 0 &&
                 (t->requested_w != t->actual_w || t->requested_h != t->actual_h))
                 snprintf(footer, sizeof(footer), "Req %dx%d->%dx%d | %s",
@@ -691,6 +731,7 @@ static inline void overlay_render_panel(canvas_t *c, const struct overlay_teleme
             else
                 snprintf(footer, sizeof(footer), "%s", backend);
             font_draw_tabular(c, FONT_REGULAR, f_ftr, pad, fy, DS_TEXT_MUTED, footer);
+            overlay_draw_decode_history(c,t,pad,inner_w,crt);
 
             overlay_finalize_hud_alpha(c, BG, (float)DS_RADIUS_MD, 214u);
             return;
@@ -778,7 +819,7 @@ static inline void overlay_render_panel(canvas_t *c, const struct overlay_teleme
         cv_fill(c, pad, cursor_y, inner_w, 1, DIV);
         int fy = cursor_y + 14;
         char footer[96];
-        const char *backend = t->backend_name[0] ? t->backend_name : "FFmpeg";
+        const char *backend = t->mpeg2 ? "MPEG-2" : t->backend_name[0] ? t->backend_name : "FFmpeg";
         if (t->actual_w > 0 && t->actual_h > 0 && t->requested_w > 0 && t->requested_h > 0 &&
             (t->requested_w != t->actual_w || t->requested_h != t->actual_h))
             snprintf(footer, sizeof(footer), "Req %dx%d->%dx%d | %s",
@@ -788,6 +829,7 @@ static inline void overlay_render_panel(canvas_t *c, const struct overlay_teleme
         else
             snprintf(footer, sizeof(footer), "%s", backend);
         font_draw_tabular(c, FONT_REGULAR, f_ftr, pad, fy, DS_TEXT_MUTED, footer);
+        overlay_draw_decode_history(c,t,pad,inner_w,crt);
 
         overlay_finalize_hud_alpha(c, BG, (float)DS_RADIUS_MD, 214u);
         return;
@@ -1005,7 +1047,7 @@ static inline void overlay_render_panel(canvas_t *c, const struct overlay_teleme
         cv_fill(c, pad, cursor_y, inner_w, 1, DIV);
         int fy = cursor_y + (crt ? 19 : 14);
         char footer[128];
-        const char *backend = t->backend_name[0] ? t->backend_name : "FFmpeg";
+        const char *backend = t->mpeg2 ? "MPEG-2" : t->backend_name[0] ? t->backend_name : "FFmpeg";
         if (t->actual_w > 0 && t->actual_h > 0 && t->requested_w > 0 && t->requested_h > 0 &&
             (t->requested_w != t->actual_w || t->requested_h != t->actual_h) && t->display_hz >= 20.0f)
             snprintf(footer, sizeof(footer), "Req %dx%d->%dx%d | %s | %.0f Hz",

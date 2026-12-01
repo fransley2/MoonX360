@@ -1,0 +1,1518 @@
+# MoonX360 interface catalog (Italian). UTF-8. <id>TAB<text>; escapes \n \t \\.
+# Generated header: python -I tools/i18n_catalog.py
+f29b9a07	 Cronologia non salvata su disco.
+0775aafa	 Salvataggio non riuscito: verifica che la cartella sia scrivibile.
+f79c3cfe	«%s» verrà eliminato definitivamente.
+f1783c6f	%.1f ms (%d thread)
+ff1f6d52	%.2f / %.2f ms (finestra recente)
+0fa22809	%d app
+5aa57a90	%d sessioni
+61da7bd7	%dx%d a %d FPS, %d Mbps
+0e903ece	%s\n\nVerifica che il firewall del PC non blocchi le porte UDP 47998-48010.
+ab8b7bed	%s non disponibile
+95fbc167	%s. I percentili richiedono la telemetria. Pochi FPS mostrati non provano da soli una perdita di rete.%s
+80e1b001	+ Aggiungi PC manualmente
+4861a4e2	, V-Sync incluso
+5884d393	Margine 0-10% per bordo solo per menu e HUD. L'immagine del gioco non viene tagliata. Riavvio dell'app richiesto.
+35c851c8	Margine 0-10% per bordo solo per l'immagine del gioco. Indipendente dall'area sicura dell'interfaccia.
+8a9f76ef	0-30 percento, indipendente dalla calibrazione del controller.
+675925c0	1 app
+c85854d0	1024 byte è il valore predefinito. Pacchetti più grandi ne riducono il numero ma possono frammentarsi su alcune reti. I valori salvati restano finché non li modifichi.
+0a1a313f	1080p30 (sperimentale)
+a48cb2c2	1280x240 (super risoluzione 240p)
+478f4ffb	16:9
+b1765185	1920x240 (super risoluzione 240p)
+2cbe27bc	24, 30, 40, 50 o 60 FPS richiesti al PC, senza interpolazione. Smooth usa 60 FPS di default. Più FPS richiedono più decodifica; i valori che non dividono i 60 Hz possono risultare irregolari.
+2760b03e	240p progressivo attivo
+cba826f3	Preset retrò 240p: 640x240, Fast Decode disattivato, Point/più vicino, richiede t240.xex verificato in 480i.
+63606217	2560x240 (super risoluzione ultra-wide)
+4143b8de	320x240 (Genesis/PS1/Arcade 240p)
+5ae0c30f	400x240 (240p widescreen / Arcade)
+87c00ebe	480i (t240 OK)
+36c05bad	480i / 60 FPS / 3 Mbps
+5a3ec43b	Per attivare la nitidezza CRT serve l'uscita interlacciata 480i della console.
+de16889a	480p60 / 4 Mbps
+cdaf26f6	Preset Wi-Fi 480p60 a bassa latenza (4 Mbps, pacchetti da 768 B, V-Sync disattivato, deblocking completo).
+d97346a6	Preset CRT SD 4:3: 640x480, 3 Mbps, Fast Decode disattivato, mantiene l'uscita della console.
+b154b1e4	640x240 (CRT retrò 240p)
+5be94be3	640x480 (CRT SD standard)
+b75b8f54	Preset stabile 720p30 (6 Mbps) con il massimo margine di decodifica.
+f8d09fa5	720p60 compatibile predefinito (6 Mbps, V-Sync attivo, Fast Decode disattivato, post-deblocking disattivato). Funziona con tutti i PC.
+4aa44177	A Dettagli | X Elimina | Y Ricrea
+2ef31d2e	A per sfogliare o rilevare. Lo stato è mostrato sotto.
+72bcd76f	A per sfogliare. Lo stato è mostrato sotto.
+be0c4fa7	A cambia il filtro della libreria.
+6b4d0877	A per digitare il nome della nuova cartella con la tastiera Xbox.
+0efe4a40	Un gioco o un'app
+0c62da75	Un nome visualizzato locale. Identità del server e associazione restano invariate.
+6f695ef4	Lo script di sincronizzazione di Aurora conserva una descrizione reale.
+595edd7d	A scegli immagine | B indietro | Y radici
+6b21fb79	Informazioni
+cd75411d	Accelerazione
+e49578ed	Colore di risalto
+10dc862d	Accenti
+7ad0a078	Accesso negato dal dispositivo di archiviazione.
+6ac5dd90	Accesso negato durante il salvataggio di launch-settings.tsv. Verifica l'accesso al dispositivo.
+c3cd636a	Azioni
+a733b809	Attivo
+656d4ba7	Scansione 240p attiva
+7aa1e949	Presentazione adattiva
+61cc55aa	Aggiungi
+32d0afda	Aggiungi tramite IP o associa un PC rilevato
+4914d44e	Aggiungi ai preferiti
+d9d827f7	Aggiungi PC
+c7b28071	Indirizzo / Cerca
+ebbd7c93	Indirizzo usato per il rilevamento e la connessione.
+ed0a1413	Regola lo spostamento CRT, il margine dell'area sicura e il layout CRT 4:3 opzionale.
+9545e88a	Larghezza dell'immagine del gioco (80-110%). Ignorata con il ridimensionamento intero attivo.
+fd67f0bf	Altezza dell'immagine del gioco (80-110%). Ignorata con il ridimensionamento intero attivo.
+4d064726	Avanzate
+db355c29	Alternativa avanzata per un percorso di unità.
+50786788	Indirizzo di rete avanzato. Di norma si usa il nuovo rilevamento automatico.
+4fb6fd57	Configurazione dichiarata dal PC; non è una frequenza di stream misurata o negoziata.
+3c553162	Consigli dalle sessioni misurate. Applica sceglie Standard / 720p30 / 12 Mbps per la prossima connessione. Le metriche mancanti restano non disponibili.
+429449ab	Tutte le app
+d72bacb4	Riproduce l'audio del gioco anche dagli altoparlanti del PC.
+d63af8a6	Mostra sempre le sottocartelle prima dei file.
+870cb5c0	Chiedi sempre prima di eliminare un file o una cartella vuota.
+5f675414	Esiste già un elemento con questo nome.
+f201af34	L'analisi usa l'ultima sessione. Nessun nuovo test e nessuna modifica automatica delle impostazioni.
+607a280b	Anima l'avvio delle app indipendentemente dall'animazione del focus.
+1563d83f	È in esecuzione un'altra app
+6191e8ac	Sul PC è in esecuzione un'altra app. Torna all'elenco delle app per sceglierla o chiuderla.
+7b5afd65	I progressi non salvati potrebbero andare persi.
+9f81f68d	PC compatibile Apollo
+71ed8757	Aggiornamenti dell'app
+6658134e	Visualizzazione app
+dec8fea1	L'app non è in esecuzione
+c346956b	Elenco app non disponibile
+41def7a0	Aspetto
+330b88d5	Aspetto e schermo
+00fcad5b	Aspetto, interfaccia di streaming, visualizzazione app e lingua dell'interfaccia.
+0aabc36d	Aggiornamenti dell'app e preferenze generali di MoonX360.
+9a0db3d8	Si applica alla prossima connessione; impossibile salvare le impostazioni.
+f8d488c2	Si applica alla prossima connessione.
+57ab2661	Si applica alle nuove sessioni. Altrimenti i giochi partono con il controller normale.
+92a62b0c	Si applica all'avvio di questo gioco. Le impostazioni di stream globali restano invariate.
+98b9fb01	Applica profilo sicuro
+e6a19efb	Applica questo profilo di fabbrica all'avvio del gioco.
+c92a1db9	Applica questo profilo con nome all'avvio del gioco. Il collegamento segue le rinomine e viene rimosso con l'eliminazione.
+2621c6fd	Archivio
+b256417d	Vuoi davvero avviare questa app? L'app in esecuzione verrà chiusa.
+a39a25e4	Freccia giù
+e3e1ad08	Freccia sinistra
+fa3418ed	Freccia destra
+93954069	Freccia su
+1cb834b4	Cache copertine
+8663301a	Cache copertine
+0e91ef29	Aggiornamento copertine in coda
+b28efd50	Impostazioni copertine non salvate
+4fee0a06	Cresc.
+2b226c79	Crescente
+ee14995c	Crescente (A-Z) o decrescente (Z-A).
+ca72af69	Chiede al PC una nuova immagine completa (fotogramma chiave) all'intervallo scelto: disattivato, 0,125, 0,25, 1-10, 15, 20, 30, 45 o 60 secondi. È separato dal recupero automatico degli errori, che resta attivo. Si applica al prossimo stream.
+53135346	Proporzioni
+c797bfd7	Assegnare un'azione scambia il pulsante precedente. Combinazioni con Back, R3 e assi restano riservati.
+a6652617	Attributi
+acdac205	Audio
+5853bee5	Audio in coda
+eeee9b76	Aurora
+f6af894c	Gestione cache di Aurora
+a53f3439	Descrizione Aurora
+141bd2b3	Titolo mostrato in Aurora
+c0cb6882	Integrazione Aurora
+a00b4c34	L'integrazione Aurora è disattivata
+51c3fe93	Posizione di Aurora
+6e3de6b9	Percorso di Aurora
+1407b2da	Stato percorso Aurora
+f3734447	Collegamento Aurora
+6695a203	Collegamenti Aurora
+39617ed4	Metadati Aurora
+2d477f68	Sincronizzazione metadati Aurora
+6a0c2c62	Aurora non rilevato
+fb023e4b	Ricerca di Aurora annullata
+ca375c23	Impostazioni Aurora non salvate
+edb07c41	Collegamento Aurora
+919fa88f	Collegamento Aurora creato
+8b893bfb	Autenticazione...
+c614ba7c	Auto
+045e3987	Auto (FFmpeg)
+3a6133da	Automatica (lingua di Xbox)
+2275a0c1	Qualità automatica
+082a613f	Auto segue la configurazione video di Xbox. Scegli un formato fisso per menu e HUD dello stream. Effetto immediato.
+e7ed21b8	Auto prova MPEG-2 a 1080p60. MPEG-2 prova l'estensione Sunshine con qualsiasi dimensione supportata. I PC senza supporto usano H.264.
+c5ba488c	Rileva Aurora automaticamente
+03c55b6e	Rileva percorso MoonX360 automaticamente
+ac9041e7	Automatica
+28876fd7	Automatico (attuale)
+bc11f588	Controllo automatico aggiornamenti
+59831b6f	Decodifica automaticamente anteprime PNG/JPEG limitate durante la navigazione.
+681b5b5a	Disponibilità
+00f3af66	Versione disponibile
+06887cf8	Anteprima della calibrazione per asse. Applicata durante lo stream.
+aa6826ed	B annulla le modifiche non salvate. I preset di fabbrica si possono salvare solo come nuovo profilo.
+2dc85681	B annulla.
+2ccd7116	B: Annulla
+b52b36b7	Indietro
+bd0cc777	Back (rilascio)
+4b72144a	Back + R3 attiva o disattiva Desktop. Y apre la tastiera, R3 le azioni. Qui configuri puntatore, scorrimento e pulsanti.
+0ed0dfac	Back + R3: Desktop sì / no
+86403f56	Back -> Componi
+64dd60fe	Sfondo
+7a4b6ef2	Attività in background non disponibile
+fc908e28	Sfondo, colore di risalto, animazione del focus e suoni del menu.
+6baa8ac5	Risposta alla sfida errata dal PC
+843b4df7	Segreto di associazione errato dal PC
+03342dbb	Bilanciato
+6e3791e3	Bilanciato sposta audio e input su HW0; Legacy li tiene su HW5 con la presentazione. Entrambi mantengono i worker patchati su HW1,2,4[,3]; Legacy non ripristina la vecchia mappa. Prossima connessione; confronta sulla console.
+d1daff54	Base (predefinito)
+70cb647a	Comportamento
+f03b60f7	Beta
+160f0a1f	Le beta possono contenere correzioni sperimentali. Attivale solo se vuoi provare i prossimi aggiornamenti.
+a8b51aa0	Bilineare
+d153e750	Bitrate
+4f83d8ed	Confronto bitrate
+dfce3201	Canc
+26a32922	Entrambe le modalità lasciano intatto il database di Aurora; usa il suo pulitore o ripeti la scansione.
+83c6e881	Collegato a un altro PC / ID
+dd391649	Coda limitata
+9f9bfc50	Verifica limitata dell'indirizzo e recupero dello stesso PC sulla rete locale.
+2f3b5c55	Sfoglia
+500e01de	Sfoglia le unità della console, visualizza l'anteprima dei file e gestisci le cartelle.
+9f3ac1d5	Sfoglia la memoria della console, visualizza l'anteprima dei file e configura Esplora file.
+0a32d22c	Sfoglia i log attuali e precedenti. Sinistra/Destra: origine. Su/Giù: righe. Start: dieci righe. LB/RB: schede. Non è un dump del kernel.
+fea10c93	Sfoglia le sessioni recenti di questa console: PC, gioco, qualità e risultati misurati.
+75ba4aad	Browser: Indietro
+0eac3aa3	Browser: Avanti
+17aad0ec	Atlante pulsanti CPU / GPU
+7d979e32	CPU + matrice colore
+6170edb1	Distribuzione CPU
+78c44452	Limitato dalla CPU
+86cced8d	Decodifica video su CPU
+50712f7e	CRT
+6c5cfec5	Nitidezza CRT non disponibile
+8c5eef97	CRT personalizzato
+ee0b0daf	CRT intero nitido
+484c6aa4	Nitidezza interlacciata CRT (sperimentale)
+27c39bb3	CRT bassa latenza
+c4eb3c84	Immagine CRT
+43c0a237	Preset CRT
+87f8aa44	CRT qualità sperimentale
+5dc6d7e3	CRT retrò (240p)
+ab524553	CRT retrò (240p) pronto
+da74cae6	CRT retrò (240p) non disponibile
+35fc729f	CRT retrò 4:3
+df3d811b	CRT fluido
+633b2df9	CRT stabile
+4f53af0b	CRT standard 480
+08442440	Layout app per TV CRT
+a269b081	Dimensione cache
+33118ad6	Uso della cache
+42e21913	Copertine in cache eliminate.
+3e6d290c	Giochi e copertine in cache restano disponibili offline.
+d28455b7	Slot texture in cache liberi
+9f16fbe7	Calibra levette
+c1537299	Input calibrato
+dc9c1ae2	Calibrazione, scorciatoia di disconnessione e modalità Desktop.
+77dfd213	Annulla
+a1bf92ef	Annullato
+f498a5f0	Annullamento...
+8503f2ee	Le estensioni opzionali si scelgono in base ai campi di capacità, non al marchio.
+fb6abc7b	Bloc Maiusc
+a2391118	Centro
+c8bdeebb	Centra immagine
+ffb21588	Centra l'immagine in orizzontale (da -20 a +20 px) senza zoom né ritaglio.
+9791e276	Centra l'immagine in verticale (da -20 a +20 px) senza zoom né ritaglio.
+64fbd995	Cambia
+354ff28e	Le modifiche si applicano solo dopo il salvataggio.
+8ca09eca	Cambia focus, simbolo dell'app e pannello di streaming. L'icona del launcher resta verde.
+d2107f77	I caratteri vengono inviati subito. Invio termina. Caps cambia maiuscole/minuscole.
+4b5e84be	Verifica
+dc3482ea	Verifica i permessi di archiviazione di MoonX360.
+0b9bef15	Verifica alimentazione del PC, IP scelto, cavo di rete e servizio host. Wake-on-LAN richiede supporto e configurazione del PC.
+e185048c	Verifica di nuovo
+1cac7027	Verifica lo spazio disponibile. Il file precedente è stato conservato.
+efeca5ee	Cerca aggiornamenti firmati di MoonX360, scegli il canale o ripristina la versione precedente.
+736b9062	Cerca aggiornamenti
+75ae15f4	Verifica PC
+7335008a	Verifica memoria, limite di profili e nome. I profili esistenti sono stati conservati.
+433901ce	Verifica unità, cartella e XEX. L'XEX deve corrispondere a questa installazione di MoonX360.
+ce74b7f8	Verifica nome, lunghezza del percorso e disponibilità del dispositivo.
+6da4289b	Verifica i permessi di questa console nella gestione client dell'host. Associazione e avvio sono permessi distinti.
+d0028637	Verifica dell'app
+597d3036	Ricerca di aggiornamenti.
+c7edff4e	Verifica del PC
+494d0f68	Verifica...
+0cad67e4	Scegli un preset immagine CRT (CRT standard 480, CRT retrò 4:3, CRT intero nitido o CRT bassa latenza).
+f239af6e	Scegli un computer per avviare lo streaming.
+c8c93c0d	Scegli un PC
+1b5ee6b7	Scegli un PC salvato o rilevato, aggiungi un IP o apri le azioni del PC.
+910b36ca	Scegli un nome breve. B annulla.
+ff680dec	Scegli un'app dalla libreria di questo PC. Il collegamento usa l'identità del PC e l'App ID.
+d344aace	Scegli una categoria di impostazioni.
+19fd231a	Scegli il decoder prima di connetterti. GPU di sistema non è disponibile in questa versione; Auto usa FFmpeg.
+8ad13b92	Scegli la vista predefinita di Esplora file: Dettagli, Elenco compatto o Icone grandi.
+41caed01	Scegli la levetta da calibrare. La navigazione nei menu non cambia.
+081c7472	Scegli sfondo
+15095ce0	Scegli quando parte la modalità Desktop. I cambi durante la sessione valgono solo per essa.
+bf9d4340	Cinematico
+08318e7a	Cinematico mette in risalto il gioco scelto; Griglia mostra più copertine; Classico mantiene la fila originale.
+130cd7fe	Classico
+9b63b785	Pulisci collegamenti mancanti
+7eac86be	Pulisci indice
+719ea396	Cancella
+e151d23f	Svuota cache copertine
+ee42d61f	Svuotare la cache copertine?
+67300d0f	Cancella ricerca
+65dd3e95	Permessi del client
+c6f1774e	Orologio non disponibile
+bbfa773e	Chiudi
+d713e496	Chiudi app del PC
+0b2a6949	Chiudi app del PC e disconnetti
+9fcad4b0	Chiudere l'app del PC?
+baa55035	Chiudi anteprima
+eeb84deb	Chiude l'app in esecuzione sul PC e torna a MoonX360.
+6b3f9644	Colori per l'hub dei PC e i nuovi componenti.
+d714c807	Comandi / memoria fissa dei comandi
+5fb6abe2	Le posizioni comuni vengono rilevate; modifica se è installato altrove.
+1df39aa5	Compatto
+0b0611b6	Compatto (3x10 lettere)
+4ec5847b	Compatto 3x10
+d6833a42	Elenco compatto
+95d1ac93	Badge compatto, testo senza sfondo o nascosto. Applicato alla prossima sessione.
+c375992a	Compatto usa meno pixel. Barra laterale mantiene il layout più grande. Applicato alla prossima sessione.
+c6a305db	Nessuna risoluzione CRT compatibile rilevata. Uso delle impostazioni scelte.
+47da6f08	Componi
+46299284	Componi e invia
+62d3cc0d	Computer
+8851142d	Config.
+792c81a4	Configura
+65e33fc1	Configura vista predefinita, ordinamento, estensioni, file nascosti, riquadro anteprima e conferme.
+04a21221	Conferma
+7be0607c	Conferma prima di eliminare
+c9f2829e	Conferma eliminazione
+47a6c714	Conferma l'identità del PC salvato
+dfb660da	Conferma questo PC
+048f4baa	Conferma...
+c8c48bf4	Confermato solo se backbuffer 640x240 e t240.xex plugin_mode=1 corrispondono.
+b65463cb	Connetti
+e573d876	Prima connettiti a questo PC e associalo.
+506e9529	Connetti al PC
+b30e3395	Prima connettiti a un PC con un ID host persistente.
+59f5f582	Connetti con un indirizzo IP noto
+e1c6d9b5	Connettiti con l'identità del server salvata.
+c1f3b71f	Connessione
+0c697eef	Connessione a %s
+10aa98af	Connessione al PC da gioco...
+e7ab1898	Connessione al PC...
+8a27b281	Connessione alla rete...
+b98e3f99	Connessione...
+6512ee15	Connessione
+ee24d418	Connessione annullata
+90dcdb02	Diagnosi connessione
+202caaa8	Connessione non riuscita
+9cae208a	Connessione persa (errore %d)
+cb9b261b	Test di connessione
+52c871ea	Tempo di connessione scaduto
+7925383b	La console è in modalità PAL 50 Hz (servono 60 Hz per il 240p)
+562857ef	La console è impostata su 480p progressivo (serve 480i)
+6a65fe33	La console è in modalità video HD (serve 480i SD)
+1572db78	Alimentazione console
+2e026239	Continua
+35c591d0	Riprendi lo stream
+1dd14430	Continua con l'uscita CRT standard 640x480 (mantiene le impostazioni salvate).
+29121153	Continua senza passare a 240p; la console resta in uscita interlacciata.
+c173558e	Mappatura comandi
+a36a5ffa	Controller
+57231357	Latenza locale del controller
+7bbda5e7	Scorciatoie del controller per disconnettere la sessione ed emulare il pulsante Guide del PC.
+af74f7c5	Copia
+e788d4ca	Copia e sposta valgono solo per file singoli o selezionati.
+ebc2f0d1	Copia l'utilità MoonX360 nell'installazione Aurora configurata. Avviala da Aurora Scripts.
+b6a8b566	Copia dei file
+0010eb42	Impossibile inserire il nome della cartella.
+63108b8b	Impossibile avviare MoonX360. Torna alla Dashboard.
+0ac44ffa	Impossibile avviare l'XEX.
+d2634846	Impossibile leggere il certificato del PC
+e95c6f4d	Impossibile salvare la rimozione. Verifica la memoria.
+f46b431c	Impossibile raggiungere questo PC sulla rete locale.
+8592cca4	Impossibile leggere le app di questo PC.
+460ea1cf	Impossibile leggere launch-settings.tsv. Verifica il dispositivo di archiviazione scelto.
+2f51aead	Impossibile leggere i profili, o versione sconosciuta. I file esistenti sono stati conservati.
+20f3ead5	Impossibile riaprire l'eseguibile attuale.
+610c732c	Impossibile riaprire l'eseguibile del launcher.
+7947782b	Impossibile salvare hosts.tsv. Verifica i permessi di archiviazione.
+cde638cb	Impossibile salvare hosts.tsv. Il file precedente è recuperabile dal backup.
+7a5e81c5	Impossibile salvare moonlight.ini. Vedi la diagnostica di archiviazione per l'operazione non riuscita.
+f269c827	Impossibile salvare le preferenze. Le impostazioni esistenti sono state conservate.
+94770f8a	Impossibile salvare le impostazioni del profilo. Il profilo esistente è stato conservato.
+f59ba06f	Impossibile salvare le impostazioni. La selezione attuale è stata conservata.
+ef248f42	Impossibile pianificare il ritorno alla versione precedente.
+c21d5d15	Impossibile inviare il pacchetto di riattivazione.
+3f5e0c91	Impossibile avviare l'attività di riattivazione.
+be00e11b	Impossibile scrivere launch-settings.tsv. Vedi la diagnostica di archiviazione per l'operazione non riuscita.
+a7e76fb9	Impossibile connettersi
+7b7a368a	Impossibile caricare l'elenco delle app
+f0bce84f	Impossibile aggiornare le app
+d64e2833	Impossibile salvare i preferiti.
+4c9e994d	Impossibile salvare moonlight.ini. Verifica che la cartella dell'app sia scrivibile.
+e0cc4afd	Impossibile avviare l'app
+c9217626	Impossibile avviare l'app
+4a5be801	Impossibile arrestare l'app
+f0104072	Impossibile scrivere last-session.txt. Lo streaming non è influenzato.
+2a29dd76	Durata della copertura dopo il primo fotogramma decodificato. Il timer non rileva quando il gioco è pronto.
+6e157c5d	Crea
+82f4eb60	Crea  >
+ad98089e	Crea tutti
+f97cad0e	Crea tutti i collegamenti
+4d300a76	Creazione completata
+24f62485	Crea collegamento Aurora
+97bafaba	Crea cartella
+ec9f9bff	Crea collegamento
+64a431c4	Crea e gestisci collegamenti diretti ai giochi per Aurora.
+379434d2	Crediti e licenze
+c44b92af	Ritaglia a 4:3
+0df1b862	Inizializzazione crittografica non riuscita
+79ad7aed	Attuale / precedente
+974569e6	Le impostazioni di visualizzazione attuali dell'app sono state conservate.
+c20a86c7	Recupero H.264 automatico attuale e comportamento dell'ultimo fotogramma. Questa pagina non cambia decoder, coda o recupero.
+081ae3fd	Personalizzato
+f4b2ec87	Risoluzione stream personalizzata
+8d257752	Sfondo personalizzato
+9d2c0c42	Personalizza Home
+e6ae8119	Croce giù
+b4a88557	Croce sinistra
+683ab793	Croce destra
+e0105004	Croce su
+7fd20029	Croce: posizione / carattere. X cancella; Y inserisce uno spazio. A salva; B annulla.
+d87f47b4	Dashboard
+eb9a4bc1	Data
+1cb96eb7	Zona morta
+df50d3b9	Decodifica
+8599c582	Decodifica media / p99
+881491d6	Sovraccarico di decodifica
+792fdf50	Pressione di decodifica con coda in crescita. Prova 30 FPS o una risoluzione più bassa nella prossima sessione. Aggiornamenti frequenti dell'immagine possono causare scatti.
+0cde3e3d	Età della coda di decodifica
+88958ff3	Profondità della coda di decodifica
+1c43234f	Tempo di decodifica per fotogramma
+a1330174	Thread di decodifica
+c691facd	FPS decodificati
+7be2f0f1	Decoder
+d41b9572	Il decoder accetta 1280x240; l'uscita fisica 1280x240 del DAC non è verificata sull'hardware.
+028a47d3	Il decoder accetta 1920x240; l'uscita fisica 1920x240 del DAC non è verificata sull'hardware.
+d3d823bf	Test del decoder
+e0d4c6ba	Decodifica la registrazione del tuo primo stream con e senza l'unità vettoriale della console e mostra il tempo per fotogramma. Dura circa un minuto.
+4b9d36d8	Decodifica
+ab1057a5	Profilo predefinito dei collegamenti
+a244c8d8	Vista predefinita
+4bd955e1	Colonna predefinita per ordinare cartelle e file.
+bbab8449	PC predefinito
+f6fdbe48	Elimina
+97f32d67	Elimina tutti
+b8420c26	Eliminazione completata
+84e5c0d7	Elimina collegamento
+c54a1dfd	Eliminare tutti i collegamenti Aurora di MoonX360?
+daf14ce3	Elimina cache copertine
+64513b47	Eliminazione non riuscita
+c2c4bcdb	Elimina moonlight/capture.bin e registra di nuovo.
+d9d2fa5e	Elimina solo i file di moonlight/cache/artwork. Associazione, profili e collegamenti restano.
+7035d2d9	Elimina profilo
+adeb73ec	Eliminare il profilo?
+3578f7c8	Eliminare questo collegamento Aurora?
+47040cc4	Elimina solo questo profilo salvato. I preset di fabbrica restano disponibili.
+01e635f2	Decr.
+36377adf	Decrescente
+04d948a3	Deseleziona
+532c67fe	Desktop
+15a4dd3d	Azioni Desktop
+541e3748	Tastiera Desktop
+d9071d9c	Modalità Desktop
+d903eaa5	Modalità Desktop sì / no
+88dd711a	Azioni Desktop
+4708b5db	App Desktop
+435fb5f0	Comportamento Desktop
+7277a04f	Comandi Desktop
+cd30be15	Indicatore Desktop
+0d33e7a3	Indicatore Desktop e stile del menu rapido. Applicato alla prossima sessione.
+3424b809	Tastiera Desktop
+9cd72725	App di avvio Desktop
+8db8cb3e	Desktop: Y tastiera / R3 azioni
+c9d88a87	Dettagliato
+dc3decbb	Dettagli
+62c94dbc	Dettagli e anteprima
+80628bd7	Rileva
+33118e46	Rilevato (%s)
+77f82bd4	Candidato rilevato
+14a0a67c	Modalità fisica rilevata
+6efa76d9	Uscita video rilevata
+9eeab9d7	Svil. P1
+f5c43781	Svil. P2
+7e08ebec	Sviluppatore
+2e45dfbf	Sviluppatore / Avanzate
+21f87533	Dispositivo non disponibile
+6f821c6c	Acquisizione diagnostica
+bfc9e3a8	Acquisizione diagnostica, visualizzatore log e rapporto di fine sessione.
+4f372649	Dettaglio diagnostico
+3af2279f	Diagnostica
+52a01156	Selezionato un XEX diverso
+20a2a22b	Le dimensioni devono essere almeno 16x16.
+bc81524a	Diretto
+e931629b	Diretto (tasti reali)
+3c87eb40	Diretto / Componi
+b0db88e3	Avvio diretto terminato
+df10b2f4	Digitazione diretta
+7d33fa35	Modalità diretta: tasti e scorciatoie inviati subito a Windows
+febdbeda	Diretto digita tasti e scorciatoie di Windows in tempo reale. Componi prepara prima il testo, con completamento automatico. Back passa al tempo reale.
+ed28e068	Disconnetti
+26ba5138	Disconnetti e chiudi MoonX360.
+89d395f7	Scorciatoia di disconnessione
+257ea73b	Disconnessione...
+1c9d5433	Rileva gli host GameStream nella LAN tramite _nvstream._tcp.local. Gli host in cache restano disponibili. Nessuna scansione della sottorete. In pausa fuori dalla Home.
+3b3290c7	Rilevamento
+2dbaf838	Limite su disco; la memoria resta limitata alle copertine visibili e recenti.
+15bd3b3e	Mostra estensioni come .xex, .ini o .png.
+70cd0598	Mostra le dimensioni dei file nelle viste elenco e icone.
+d10a68f1	Impostazioni di visualizzazione non salvate
+e9b450d1	Fatto
+c5794845	Scaricare e verificare ora il pacchetto di aggiornamento firmato? Puoi annullare in qualsiasi momento con B.
+1544b795	Download non riuscito.
+34b1163a	Dimensione download
+870d57b0	Scarica aggiornamento
+7c014daa	Scaricare l'aggiornamento?
+9b4592f9	Download in corso
+2bdc82ef	Download in corso.
+f08f2e4c	Driver non pronto
+13219b91	Unità
+37fa4f26	Scartato (decoder troppo lento)
+6811f3d9	Doppia levetta
+88a4154d	Doppia levetta
+e53249f4	Verifica Ed25519 non riuscita
+5301648d	Modifica
+01438550	Modifica le azioni dei pulsanti. Combinazioni con Back e azioni R3 restano riservate.
+0e0b7a73	Modifica manualmente
+aea819e4	Modifica impostazioni
+61e2f946	Modifica il nome in Aurora senza cambiare il collegamento di avvio.
+eb3d5e71	Modifica il testo di ricerca con il controller. Un testo vuoto mostra tutti i giochi.
+8920b204	Cartella vuota
+192c43dc	Attiva integrazione Aurora
+b303103c	Attiva beta
+4240a0ac	Attiva avvio diretto
+79a993fd	Se negato, attiva Launch Apps o Controller Input per questo client sul PC.
+e18869cc	Attivala prima.
+af73afbb	Attivala in Impostazioni > Avanzate > Integrazione Aurora.
+d5a1e560	Chiusura della sessione precedente e verifica del PC...
+2b9eceb7	Invio
+2823cad3	Inserisci 8 cifre esadecimali o lascia vuoto per Nessuno. Nessuna corrispondenza automatica.
+c7511f9f	Inserisci il percorso di un'unità. B annulla.
+ca56cc77	Inserisci il nome di un gioco o di un'app. B annulla.
+832c8a35	Inserisci un indirizzo MAC unicast diverso da zero.
+ab461a46	Inserisci larghezza x altezza pari. 2560 di larghezza vale per stream fino a 256 righe.
+6d636aaa	Inserisci esattamente 8 cifre esadecimali o lascia vuoto per Nessuno.
+b39657c1	Inserisci il nome di una cartella.
+112b34c7	Inserisci il PIN in Vibepollo o Sunshine.
+8769ca04	Inserisci il nome della nuova cartella. B annulla.
+3592f590	Inserisci il nuovo nome. B annulla.
+b4cfe1f4	Esc
+7e75567f	Dimensioni H.264 pari; 400x240 entra 1:1 centrato in 640x240 o con DAR 5:3.
+64ed6ccd	Dimensioni H.264 pari; 2x orizzontale intero (512x240) o aspetto 4:3 dentro 640x240.
+774798f7	Dimensioni luma pari. Il supporto dell'encoder del PC e del pitch delle texture va verificato.
+b2ce3d0a	Scala intera esatta 2x1 sull'uscita fisica 4:3 a 640x240; 2x2 a 640x480.
+1aafbf54	Eccellente
+f83b6fe3	Esci
+2ac4d2ff	1080p30 sperimentale (10 Mbps, Fast Decode disattivato). Per contenuti con poco movimento o desktop.
+e07a9e8f	Stream sperimentale 2560x240 scalato per l'uscita CRT 4:3 attuale.
+1940eda3	720p60 sperimentale (12 Mbps, Fast Decode disattivato). Serve una buona rete e margine di decodifica; 60 FPS non garantiti su tutti i PC.
+9ffe6d0c	MPEG-2 1080p60 sperimentale (30 Mbps). Richiede un PC Sunshine compatibile e connessione via cavo.
+121e7eb3	Uso diretto sperimentale della memoria del decoder da parte della GPU. Richiede un layout YUV compatibile. Si applica alla prossima sessione.
+82117f28	Modalità sperimentale di coda e cadenza per lo studio del frame pacing. Base è il valore predefinito.
+9f5ea558	Sperimentale: le prestazioni possono calare su Xbox 360.
+31e78110	Flag esplicito host/App ID. Desktop e sessioni riprese saltano l'attesa aggiuntiva.
+9163b884	Plugin DashLaunch esterno tramite beacon di memoria S240 v3.
+79427ec2	PREF
+aee8a6a4	FFmpeg (stabile)
+0837494a	FFmpeg è il predefinito stabile. GPU di sistema non è disponibile in questa versione e blocca la connessione. Auto usa FFmpeg. Si applica alla prossima sessione; indipendente dal renderer e dai profili salvati.
+e47b9b10	Fabbrica
+e65445af	I preset di fabbrica restano invariati.
+acd2efac	Profilo di fabbrica
+b55ed79e	Configurazione del backbuffer D3D9 640x240 non riuscita
+8db6a2f1	Veloce
+9806b4c0	Decodifica veloce
+6b90b6a1	Preferito
+2550bba7	Preferito mantenuto per questa esecuzione
+07b3e447	Preferiti
+5faf2385	Preferiti pieni
+00cc5e17	Recupero della libreria...
+2c3cafa4	File
+700869dc	Esplora file
+203b2a0f	Impostazioni Esplora file
+b1b0ec61	Il file esiste già
+9c030ed9	Filtra i piccoli movimenti della levetta durante lo stream e riscala il resto dell'escursione. 0% mantiene l'input originale. Non influisce sulla navigazione nei menu.
+80fe05fc	Trova PC automaticamente (mDNS)
+cfa86d24	Ricerca del PC nella rete locale...
+b50388ca	Ricerca del PC...
+7005c9a1	Dal primo pacchetto al blocco FEC
+0b3d8edb	Adatta allo schermo
+5d728758	Flag
+dc6610e9	Mobile in basso
+81e165f2	Mobile in alto
+f9fef1bf	Grafica del gioco selezionato
+30baa249	Cartella
+56a6ea9a	Cartella >
+0a6a5377	Azioni cartella
+8e377aa7	Copia della cartella saltata
+4a07f5b9	La cartella non è vuota. Rimuovi prima il contenuto.
+cb0b5d9a	Cartella non creata
+38ff9cf6	Cartella non disponibile
+557f8efe	Prima le cartelle
+094bdcc6	Dimentica PC
+7a4248fa	Dimenticare il PC?
+4a7bcf97	Dimentica questa console su questo PC.
+ba4e7226	Avanti
+bbba8413	Trovato
+ea5fbf48	Trovato significa che il file si apre con un'intestazione XEX2. La creazione del collegamento verifica anche questa installazione.
+03093597	Frame pacing (sperimentale)
+05eb43af	Fotogrammi scartati
+abd51ee7	Fotogrammi al secondo (FPS)
+0de44cad	Fotogrammi ricevuti / decodificati / mostrati
+ffe08d39	Aggiornamenti frequenti dell'immagine con la coda piena possono causare scatti. Prova un intervallo più lungo (2 o 5 secondi). Questo non stabilisce la causa.
+10b28a8c	Completo
+b6ee3ae3	PC completo
+357ad5a2	PC completo (5 righe)
+26d3db80	PC completo ha Windows/Ctrl/Alt/numeri. Compatto mostra 3x10 lettere (ideale con doppia levetta). L3 cambia in qualsiasi momento.
+bb08d10b	Schermo intero
+cffb5385	GPU Smooth (sperimentale)
+7953396c	Texture UI GPU (dati pixel)
+a88fd893	Atlante glifi GPU
+54180cb0	Elaborazione immagine sulla GPU, separata dal filtro H.264. Qualità mantiene lo smussamento; Qualità automatica può passare a Veloce dopo la misura. Cambiarla mantiene Fast Decode e sceglie Personalizzato. Prossima connessione.
+6b5cb8f5	Pressione sulla pipeline GPU
+001dae84	Post-deblocking GPU
+5cf47a60	Filtro di scalatura GPU: Auto, Point / più vicino, Bilineare o Sharp-Bilinear.
+40e9b690	GPU: la GPU Xenos converte e scala ogni fotogramma (più veloce). Le modalità CPU sono un ripiego se la GPU dà problemi.
+4a8ef699	Tastiera di gioco
+813d22ad	Il gioco non è più disponibile
+9be4f7bd	Overscan del gioco
+d00e4da3	Profilo del gioco non salvato
+9d9d7f37	Profilo del gioco salvato
+380261c1	Profilo del gioco non disponibile
+b33e9341	Profilo di stream del gioco
+493d8827	Host GameStream
+9239ee2c	Generale
+61dedcf0	Buono
+701c483f	Griglia
+eb042949	Thread di decodifica H.264. Quattro è il predefinito; tre ne usano uno per core fisico. Più thread non significa più velocità. Si applica alla prossima connessione.
+4b83ff4d	Solo H.264: Attivo salta il filtro di deblocking per risparmiare tempo di decodifica, con bordi più morbidi. Disattivato mantiene il filtro; in sovraccarico il recupero automatico può comunque saltarlo in parte. Nessun effetto su MPEG-2. Cambiarlo sceglie Personalizzato. Si applica alla prossima connessione.
+904216e8	Slice H.264
+8756589c	L'altezza supera il limite di 1080 righe del decoder.
+d4c2792a	Nascosto
+abec2970	Alta qualità (sperimentale)
+1009312e	Cronologia e prestazioni
+015d6a97	Tieni premuti Start + LB per 350 ms per premere il pulsante Xbox/Guide sul PC. Il pulsante Guide della console non cambia.
+30cd206c	Tieni premuto 2 secondi su un controller. L3/R3 significa premere le levette. La scorciatoia completa è gestita localmente; l'app continua sul PC.
+3f5bb4b7	Età dell'elemento all'uscita dalla coda
+70f8bb9a	Home
+e19685a3	Layout Home
+12b3b6f3	Posizione orizzontale
+885cbc21	Dimensione orizzontale
+3960ec4c	Host
+d2e89210	Hub PC
+b1d8bb43	L'hub PC mostra i computer in un carosello. Dashboard mantiene la Home classica.
+cd4e00c1	MAC dell'host
+ec87ed93	Indirizzo del PC
+c1a1342e	UUID dell'host
+790b83ba	Azioni del PC
+dca507fe	Dettagli del PC
+af95ecc7	Il PC non ha inviato il certificato (un'altra associazione in corso?)
+7db3f417	Limitatore fotogrammi dell'host
+b289ffb0	Host mantenuto per questa sessione
+1d70373a	Soprannome dell'host
+21f46e2e	Host offline
+2bd120b9	Il PC ha rifiutato di chiudere l'app o non supporta l'annullamento
+5f6b0bd2	L'host ha rifiutato di avviare l'app
+2390e31b	Host rimosso per questa esecuzione. Impossibile salvare la rimozione.
+db16e871	Host rimosso per questa sessione
+842fb8ca	Il PC ha risposto con HTTP %s
+44c57ca8	Richiesta all'host non riuscita
+fa75ded0	Il PC ha restituito un errore: %s
+d7f91827	Il PC ha inviato informazioni del server incomplete o non valide
+b47cb3d3	Impostazioni dell'host
+ebfa6199	Verifica della firma del PC non riuscita (possibile MITM o PIN errato)
+44d5fc84	Il software del PC è troppo vecchio
+67391deb	Host non disponibile
+a697956f	Elaborazione dichiarata dal PC
+53103abb	Computer
+99a1caa5	Indirizzo IP
+50e19fda	Immagine
+6a3dc00b	Anteprima miniature immagini
+2e7dacb5	Qualità immagine
+09af574c	Inattivo
+6a747c9f	Includi elementi nascosti e di sistema durante la navigazione.
+d3b6ced8	Dati H.264 in arrivo (ultima sessione)
+88760986	Versione di t240.xex incompatibile (serve v2.0+)
+3bc6d13e	Aumenta la velocità verso il bordo della levetta.
+47f15a3c	Aumenta finché la levetta a riposo segna zero. 0-30%.
+489f3251	Indipendente dal volume audio dello stream.
+18f99833	Eredita
+b568d47f	Input
+a816ec41	Intervallo di lettura input
+b9845cab	Profondità coda input (campionata)
+56be4efc	L'input raggiunge il massimo a questa corsa. 50-100%.
+b4499187	Lavoro di invio input
+027c5250	Controlla modalità video della console, rilevamento di t240.xex e stato dell'uscita 240p/480i attiva.
+fd6c3ebf	Installa
+ad917db4	Installa sincronizzazione metadati Aurora
+af3ee613	Impossibile rilevare il percorso di installazione. A sfoglia | B annulla
+3da84b2d	Versione installata
+2af62e42	Spazio insufficiente.
+c262b5b7	Scala intera
+7b4db7ef	Interfaccia
+9407e9ca	Lingua dell'interfaccia
+fed5a8fe	Formato dell'interfaccia
+ede41f84	Risoluzione dell'interfaccia
+dd042159	Risoluzione, formato e area sicura dell'interfaccia. L'uscita video rilevata di Xbox è mostrata a parte.
+9b0876aa	HDD interno (Hdd1)
+ac60f99a	Memoria interna (IntMu)
+54e07aad	Non valido
+3075e4b8	XEX di Aurora non valido
+e3f57e0d	Title ID non valido
+fdf4d5d4	Intestazione XEX2 non valida
+6df99981	XEX Xbox 360 non valido
+c24f197f	ID app non valido
+871c2bc6	Host, ID applicazione o valore di copertura non valido.
+bb1826ee	Nome non valido
+0059e4f6	Percorso non valido
+e26309a9	Percorso o nome file non valido.
+25bee461	Registrazione non valida
+69c0ebe7	Firma non valida.
+0dafbd6a	Elemento o cartella non trovati.
+723d13ba	Mantieni copertine
+10249d35	Mantieni il profilo attuale
+08f79c7a	Mantieni collegamenti
+31130d2a	Mantieni il filtro attuale della libreria e cancella la ricerca.
+13701b57	Mantieni il record salvato esistente.
+9e73d421	Conserva fino a 32 brevi riepiloghi su questa console (file da 16 KiB). I duplicati vecchi vengono scartati per primi. Scritto alla fine, mai durante lo stream. Disattivato conserva la cronologia esistente.
+c9181874	Conserva su disco le miniature Sunshine validate tra un avvio e l'altro.
+73096040	Mantieni le preferenze Desktop.
+573ddde5	Mantiene un log limitato in RAM. Salva i checkpoint di connessione e scrive i log dopo arresto o errore. Un crash improvviso può perdere le righe non salvate; i checkpoint salvati restano. Disattivato di default.
+6662c40b	Tastiera
+a359ac00	Layout della tastiera
+e78ddbd2	Tastiera non disponibile
+bf161c6c	Percorsi noti, poi una ricerca limitata. B annulla.
+5cf83b31	LT riduce la velocità a questa frazione; RT la aumenta fino a 2x.
+5e41171e	Lingua dei menu di MoonX360. Automatica segue la lingua impostata su Xbox; le lingue senza catalogo usano l'inglese. Effetto immediato. Nomi di giochi, PC e profili e log diagnostici non vengono tradotti.
+d540ca4d	Icone grandi
+de4c8d06	Età dell'ultima decodifica / Present
+fec85c85	Ultimo IP noto
+7201a863	Ultima partita
+56462f81	Ultimo rilevamento
+f8795e18	Ultima sessione interrotta. I dati H.264 escludono l'overhead di rete. Gli intervalli tra fotogrammi non sono perdita di pacchetti.
+9fe8613b	Ultima sessione interrotta: dati H.264, età della coda di decodifica, scarti, RTT e contatori FEC di Moonlight. La perdita esatta di pacchetti resta non disponibile.
+c0f01286	Ultima sessione interrotta: tempi locali di input, rete, decodifica, presentazione e audio. Attiva l'acquisizione diagnostica per un rapporto limitato a 45 secondi.
+451892cf	Latenza / RTT
+c326d22c	Diagnostica latenza
+7b45297f	Vince l'ultimo fotogramma
+4ad48a02	Avvia
+8883709e	Launch Apps
+b60b8ee8	Avvia XEX...
+1961c8a0	Avviare l'XEX Xbox 360?
+896f7bbf	Animazione di avvio
+0bd9c6a2	Copertura all'avvio
+e87ce832	Impossibile salvare la copertura all'avvio. Le impostazioni precedenti sono state conservate.
+8d8d615f	La copertura all'avvio supera il limite del buffer.
+1489da4a	La copertura all'avvio ha raggiunto il limite di 32 applicazioni.
+d52615f1	Impossibile verificare la scrittura della copertura all'avvio. Controlla la diagnostica di archiviazione.
+b9b4bbde	Avvio non riuscito
+972ad8d8	Layout
+8ae1c34b	Sinistra
+c573c82d	Sinistra / Destra
+22b50848	Sinistra Destra
+e7fdc371	Clic sinistro
+9fd91fca	Velocità del mouse con la levetta sinistra. La precisione LT ha priorità sull'accelerazione RT.
+84deea1b	Levetta sinistra muove, destra scorre. LT precisione, RT accelerazione.
+0266cb7c	Sinistra/Destra: cifra. Su/Giù: valore esadecimale. A salva; B annulla.
+fb74bcaf	Legacy
+b9f2150a	Legacy / non disponibile
+aa06854b	Rilevata installazione legacy a singolo XEX. Installa una volta manualmente il pacchetto del launcher permanente default.xex per attivare aggiornamenti automatici e ripristino. La cartella moonlight viene conservata.
+b8100f5b	Libreria
+ffd5af3c	Layout libreria
+49ce5a22	Menu libreria
+23ba0d2c	Collo di bottiglia probabile
+ceeaa744	Limitato
+e4e0d18b	List Apps
+b69aeb54	Valori in tempo reale dal primo controller connesso.
+34df0494	Copertine caricate CPU / GPU
+166d4fb0	Caricamento app
+5ab44e98	Caricamento app da %s
+8e11dfe3	Log non disponibile
+4fe62cdb	La dimensione logica delle texture esclude il padding di allocazione XDK. Le texture dei menu vengono liberate prima del video.
+d0b70842	Log - esecuzione attuale
+7683d5e2	Log - esecuzione precedente
+69ecf3c2	Log e rapporto
+a124947c	Bassa
+473547e7	Bassa latenza
+99600300	Bassa usa al massimo il 10% poi il 4% dell'immagine precedente; Media al massimo il 15% poi il 7%. I controlli di movimento/differenza possono escluderla. Questa euristica non garantisce una cronologia pulita. Non cambia la frequenza di aggiornamento. Prossima sessione.
+3e6d433a	540p60 a bassa latenza (5 Mbps) con upscaling GPU Catmull-Rom automatico.
+1a7afb4f	MAC mantenuto per questa esecuzione. Impossibile salvare hosts.tsv.
+7f46580d	Risposta del PC malformata
+bf58d17e	Gestisci
+18e98df7	Gestisci  >
+cde92be9	Gestisci collegamenti
+4e836fdc	Manuale
+f9d1a74b	Serve l'installazione manuale del launcher.
+a8df2fec	Massimo
+d404968e	Media
+af7719f4	Memory Unit 0 (Mu0)
+c7506a28	Memory Unit 1 (Mu1)
+77f3a602	Hit in memoria e su disco, download, errori e copertine obsolete usate.
+57f5f5ef	Menu
+60e6944c	Suoni del menu
+12a9cafc	Volume del menu
+50eff7bc	Clic centrale
+558287dd	Mezzanotte
+5d398eef	Minimo
+92185dc5	Mancante
+950d2c92	File mancanti
+17f1f260	Le cartelle mancanti si creano da Sfoglia > Crea cartella.
+4c182d64	Profilo mancante (ripiego Smooth)
+a7b93d21	Modalità
+19a532c8	Modificato
+b99ef860	MoonX360 / Xbox 360. Basato su Xenonlight e Moonlight (GPLv3). Componenti: FFmpeg, mbedTLS, Monocypher, Opus, ENet, nanors e stb. Inter Regular/Semibold: SIL Open Font License. Le licenze complete sono nel pacchetto e nel codice sorgente.
+f32e209c	Errore collegamento MoonX360
+24a0a08b	Percorso XEX di MoonX360
+34a0bc52	Stato XEX di MoonX360
+7779f51c	Tastiera MoonX360
+f17af005	Percorso di MoonX360 non rilevato
+895c283c	MoonX360 digita direttamente. Tastiera Windows invia Win+Ctrl+O; Area di notifica mette solo a fuoco Win+B.
+b73c199c	MoonX360 si chiuderà per avviare questo eseguibile. Le modifiche non salvate andranno perse.
+6aad3a59	MoonX360 si riaprirà tramite il launcher per applicare l'aggiornamento preparato. Le impostazioni restano.
+9b6484ea	MoonX360 ripristinerà l'eseguibile verificato precedente al riavvio. Le impostazioni moonlight restano.
+8b5dbf50	MoonX360, crediti dei progetti originali e componenti open source inclusi.
+69dc7eb7	Dalla coda di Moonlight all'invio
+a1e34f91	Altre azioni
+76cdb950	Sposta
+51b8a0fb	Spostamento dei file
+0f097348	Disattiva audio
+b9e78ced	Muto
+69a81a7b	I miei computer
+7996cc1c	La mia libreria
+6f78f544	I miei profili
+88a5b87e	Il mio profilo %d
+709a2322	Nome
+991630a6	Nome, software, indirizzo, associazione e capacità dichiarate.
+1eee3afe	Naviga
+5d9e16a7	Naviga con il controller. X sceglie la cartella attuale.
+fb25dbe1	Negoziazione dello stream...
+b29037da	Negoziazione del video...
+53ebc572	Rete
+c9ce60f9	Ritmo rete / host
+84a8200a	RTT di rete
+626fa0a0	Diagnostica di rete
+9544a780	Jitter di rete
+72df0daa	Metriche di rete, log, test del decoder, risorse UI e informazioni di recupero.
+78bc44da	Rete non disponibile
+8de66c65	Rete non disponibile. I computer salvati restano in elenco.
+6b39216e	Non modifica mai il database di Aurora.
+6e46a0f1	Mai giocato
+d8eddd70	Nuova cartella
+d0442824	Più recente
+aab1ee4c	Solo prossima connessione: Auto usa 8 slice per 720p60, 12 per 1080p60. Forzare 8/12/16 è una richiesta diagnostica, non un'accelerazione garantita. Thread di decodifica: 3 o 4 nelle impostazioni del decoder; ricompila FFmpeg aggiornando questa versione.
+078484e3	Solo prossima sessione. 720p: 10/15/18/25 Mbps; 1080p: 12/16/20/25 Mbps. Cambia il bitrate della prossima sessione, non è un test di velocità di rete. Confronta code, recupero, p99 di decodifica e FPS mostrati.
+84c508a2	Scheda successiva
+c400ec23	Valore successivo
+ee8b2ee0	Consiglio per la prossima sessione
+d1d35057	Soprannome, host predefinito, riattivazione automatica e rimozione.
+816c52fd	No
+20fae989	Senza Controller
+e65802bd	Senza Launch Apps
+4db7606a	Senza List Apps
+7877030f	Nessun punto di montaggio accessibile trovato.
+2b390203	Nessun dispositivo di archiviazione accessibile trovato.
+c9914d28	Nessuna app qui. Usa Start per cambiare vista.
+776c1fc4	Nessun certificato client
+448dfc61	Nessun controller
+9f2a340b	Nessun file viene rimosso.
+d4497ad6	Nessun host impostato
+74539c00	Nessun elemento selezionato
+415a1849	Nessun percorso è stato modificato.
+3a5aa5b9	Nessuna anteprima disponibile
+0215f424	Nessuna impostazione salvata cambierà.
+7bfe4d8b	Nessun riepilogo di sessione per questo host. Attiva la cronologia sessioni in Sistema e gioca una sessione.
+c16996e8	Nessuna sessione per questa app
+68c6d1a7	Nessun dispositivo di archiviazione
+0d27f886	Nessun video utilizzabile
+b0300df5	Non dichiarato
+a5cb42ba	Non rilevato
+36f1f906	Memoria insufficiente per un'istantanea del log.
+23cfd25b	Memoria insufficiente per completare questo passaggio.
+f383c7c1	Risorse insufficienti per mostrare il video. La connessione è stata chiusa in sicurezza; riconnettiti con una risoluzione più bassa.
+475c8486	Non trovato
+6e95bdc3	Non misurato
+2a2cd4b5	Non in esecuzione
+431a15e5	Area di notifica
+1c388f14	In gioco ora
+9ce3bd42	OK
+0c377176	Tastiera su schermo
+56fcefb9	Attesa osservata per buchi RTP
+8ad59861	Ottenimento dell'indirizzo di rete...
+d427135d	Blu oceano
+e3de5ab0	Disattivato
+65e0bec0	Disattivato di default (costo GPU minimo). Attivo abilita lo shader di post-deblocking Xenos solo se il PC invia H.264 IDC=1. Non modifica mai i fotogrammi di riferimento H.264. Prossima sessione.
+f440feac	Disattivato di default. Abilita la creazione di collegamenti e l'avvio diretto.
+0c63bd3c	Disattivato di default. GPU Smooth (sperimentale) miscela due immagini YUV grezze per due presentazioni dopo un IDR decodificato scelto. Servono la pipeline Cached e uno slot YUV in più. In caso di errore passa a Veloce. Vedi smoothing-session.txt per i Present effettivamente miscelati. Prossima sessione.
+95b5e201	Offre interfaccia 4:3, destinazione 640x480 e margine 5%. Salva le impostazioni di visualizzazione precedenti. Serve il riavvio dell'app; non cambia mai la temporizzazione video della console.
+e01fa717	Offline
+1fb784f7	Essere offline non rimuove le credenziali di questa console.
+c47bb88f	Più vecchio
+39cf9aef	Età dell'elemento più vecchio in coda
+e0049a66	Attivo
+53c31186	Attivo (Start + LB, 350 ms)
+abab27e8	Attivo di default quando l'integrazione è attiva.
+88ffb706	Attivo disattiva bagliori, ombre e sfondi animati. Consigliato per CRT.
+3827ccfe	Attivo cambia focus e sfondo immediatamente.
+9faa529c	Sul PC apri Sunshine, Apollo o Vibepollo e inserisci questo PIN di associazione:
+10fc9b7e	Statistiche a schermo
+c3e839df	Online
+4143b853	Online / Associato
+3cd040ca	Online / Non associato
+d2663664	Si contano solo i file MoonX360; lo stato della cache di Aurora non è verificabile.
+a1292fec	Si possono rimuovere solo i file indicizzati di MoonX360.
+b1a853d4	Sono mostrati solo i collegamenti indicizzati di MoonX360.
+bc11b502	Saranno rimossi solo i suoi file indicizzati.
+8265a7cb	Viene svuotata solo moonlight/cache/artwork.
+4b7d854f	Vengono rimossi solo i collegamenti creati da MoonX360.
+58a6908b	Viene rimossa solo questa voce host salvata.
+cf9b7706	Apri
+4fa4fe6a	Apri  >
+a1e55061	Apri / Scegli
+1369be9c	Apri collegamento Aurora
+9cf48e3e	Apri Esplora file
+c9b6efd1	Apri tastiera
+7c865e8a	Apri la libreria. I giochi recenti appariranno qui.
+e88bf4c6	Apri MoonX360
+1dabfe7d	Apri cronologia
+5ffdd1b8	Apri cronologia  >
+757d9251	Apri impostazioni  >
+6eb62ea7	Apri impostazioni stream
+0ca51fd6	Apre la Home e la libreria normali.
+1e479f57	Apri l'app in esecuzione con X, poi scegli Arresta app.
+06cd1799	Apri prima la libreria di questo PC per scegliere la sua app Desktop.
+05f9452a	Operazione annullata.
+c4e6ed95	Operazione non riuscita
+5bbc125e	Ottimizza le impostazioni di gioco
+9263ecb2	Title ID manuale facoltativo solo per i metadati. L'XEX del collegamento resta 4D583353.
+5e5d077a	Richieste periodiche facoltative di un'immagine completa. Il recupero automatico degli errori resta attivo.
+6446bc01	Filtro verticale di luminanza facoltativo per uscita 480i misurata e stream SD. Nessuno smussamento temporale IDR. Può ammorbidire i dettagli; confronta sulla TV. Ripiego se non disponibile.
+7fbf2ead	Facoltativo. All'host offline viene inviato un pacchetto di riattivazione prima della connessione. B annulla.
+6bf5da9c	Opzioni
+1f64502a	Decodifica Opus
+c0a8060f	Originale
+b9dc2a4b	Le altre impostazioni dell'app, l'associazione e i profili di stream restano.
+ad423cf2	Gli altri file della sua cartella restano.
+982543d0	Uscita %dx%d%s %.2f Hz | App %dx%d
+1853e6ce	Stato uscita
+0625c54e	Sovrascrivi
+36f780fd	PC
+d3b60fe3	Pulsante Guide del PC
+5eee0f04	PC offline o non associato: rimuove il PC salvato da questa console. I certificati restano.
+b2aa4035	Il PC ha risposto
+100eac4b	Configurazione PC
+3651fc0f	PC non disponibile
+94e354b1	PC
+1bc55b64	Perdita di pacchetti
+e94089c6	Pacchetto inviato e PC che risponde sono risultati diversi.
+66fb7e14	Pacchetto inviato, ma il PC non ha risposto. Verifica supporto Wake-on-LAN, alimentazione e rete del PC.
+09221347	Pacchetto inviato. Attesa del server fino a 30 secondi. B annulla.
+fb06270f	Pagina
+2537f88a	Associa
+fc525f8f	Associa un computer per avviare lo streaming.
+8d24c2e4	Prima associa
+22fa6ab9	Associa nuovo PC
+e9bdfa38	Prima associa questo PC.
+27cb02fe	Associa questa console all'host scelto con il PIN. I certificati esistenti restano.
+e57137a9	Associa a %s
+1aa70527	Associa all'host
+3cd1b3d4	Associato
+5cca28b7	Associazione
+e5c856c0	PIN di associazione: %s
+e8c9a641	Certificato di associazione non disponibile
+ff9aa7b7	Associazione non riuscita
+3e58c0d0	Associazione richiesta
+805b81b2	Associazione rifiutata (PIN errato?)
+53e70945	Associazione...
+23cd04f7	I file di destinazione parziali sono stati ripuliti.
+db248300	Incolla
+519e3913	Percorso
+9e66a012	Il percorso supera la lunghezza massima.
+4a4e2cea	Percorso non rilevato
+2597faa2	Percorso troppo lungo
+0596a4b2	Impossibile recuperare l'aggiornamento di profilo in sospeso. Verifica la memoria prima di gestire i profili.
+63c90455	Prestazioni
+2fb8000a	Consulente prestazioni
+b151fef8	Overlay prestazioni
+cb523e48	Analisi delle prestazioni
+d7900d54	Cronologia prestazioni
+df02a635	Aggiornamento periodico dell'immagine
+d0160044	Permesso negato
+291ee371	Permesso richiesto
+955aec3e	Permesso richiesto. Attiva List Apps per questo client sul PC.
+2d39c4c1	Permesso richiesto. Apri Sunshine, Apollo o Vibepollo sul PC e attiva il permesso necessario per questo client (Launch Apps per giocare, List Apps per la libreria, Controller Input per i controller).
+6d6fb829	Cache persistente copertine
+05e16681	Copertine Sunshine persistenti, aggiornamento e uso del disco.
+32b1d5a7	Pipeline
+e5605a26	Pixel per pixel (1:1)
+5d12bd53	Gioca
+aaccc1f9	Gioca / Connetti
+6f11cd06	Gioca una sessione per creare un riepilogo. La cronologia si salva solo a stream concluso.
+029f2b6b	Riproduci audio sul PC
+14109fb2	Gioca ora
+d1bdf068	Gioca a questa app con la cronologia sessioni attiva per vederne le prestazioni misurate.
+3cacb3ca	Point / più vicino
+29e19d7f	Puntatore e scorrimento
+c887fe88	Lavoro di lettura e stato
+9b56f692	Azione di alimentazione annullata. Verifica la memoria e riprova.
+2ebc2b61	Azione di alimentazione non disponibile
+028225c4	Velocità di precisione
+f9042f0d	Prepara la prossima sessione: profilo, video e audio.
+66ea81c6	Preparazione audio...
+aaaf492a	Preparazione connessione...
+ae120bfc	Preparazione controller...
+660e3329	Preparazione del certificato client di questa console...
+10569dcc	Preparazione decoder video...
+556e34c2	Preparazione video...
+234feb76	CPU della chiamata Present
+5447e013	Premi A
+06435901	Premi A per ricontrollare video della console e stato del plugin.
+b077040b	Premi A per riconnetterti o B per tornare. L'app resta aperta sul PC.
+0021a1df	Premi Y nella Home per scegliere o aggiungere un host.
+f1009603	Premi Y per scegliere o aggiungere un host.
+f1fbb2b4	Anteprima
+346396d4	Versione precedente ripristinata.
+cf7d58d9	Sfondo precedente conservato. Verifica la disponibilità della memoria.
+8ed25ab7	Associato in precedenza
+ff4fc027	Profilo
+c030274f	Azioni profilo
+add2a178	Gestione profili
+8828191c	Profilo non applicato
+9ec349d5	Profilo non salvato
+1799a790	Profilo salvato, ma non la selezione attuale. Sceglilo in Profilo di stream.
+386cd485	Profili non caricati
+bc6c88db	Proprietà
+a1928820	Elemento protetto
+1ed77c3f	Protocollo
+a60f2c73	Qualità
+be75007e	Età / picco della coda (ultima sessione)
+7ed2d72b	Arretrato in coda
+c40810f5	Azioni rapide
+ed9a0668	Menu rapido
+22cf3213	Stile menu rapido
+e6d810e7	Chiusura app
+b668d988	RECUPERO
+2ec1b000	Dimensione pacchetti RTP
+cfaeada6	Dimensione pacchetti RTP, ottimizzazione giochi sul PC e confronto bitrate.
+b78a6d1c	RTT
+5080a229	IN ESECUZIONE
+26478f4c	Input grezzo
+9a9f7a9b	Legge le app del PC scelto.
+45364fc8	Legge l'elenco app Sunshine del PC scelto.
+9b19a5a2	Sola lettura
+3d128865	Lettura delle app Sunshine
+20c7c552	Pronto
+fb424dee	Pronto (480i + t240.xex verificato)
+72d28308	Da pronto alla chiamata Present
+b2d62cb3	Pronto a giocare?
+b8bdfb3d	Ricostruisce i file di metadati senza cambiare alcun XEX di collegamento o link di avvio.
+76eec760	Recenti
+93962179	Giochi recenti
+f9c7f576	Sessioni recenti
+d9e30e5a	App recente
+3a63bf67	Sessioni recenti
+dd3e9b12	Sessioni recenti, registrazione, analisi delle prestazioni e statistiche a schermo.
+d0c3bca9	Ricontrolla in background le copertine visibili all'apertura della libreria.
+27cd7bbc	I consigli distinguono la pressione di ricostruzione RTP/FEC, il sovraccarico del decoder e il rischio di aggiornamenti frequenti. Nessuna riconnessione automatica né cambio a partita in corso. Si applica dopo segnali persistenti.
+4f986e55	Consigliato: Standard / 720p30 / 6 Mbps. Applica cambia solo la prossima connessione.
+6988b16a	Riconnetti
+e13033b3	Registra cronologia sessioni
+a106d9a5	Registrazione pronta
+ea924f72	Recupero
+6cbd0177	Recupero attivo
+7f0729a9	Informazioni sul recupero
+aa64fcff	Ricrea
+81abf073	Ricrea collegamento
+e6cd6655	Ricrea collegamento
+b1ceaa11	Riduci effetti
+b331f2cf	Riduci movimento
+56e3badc	Aggiorna
+31abca6a	Allineato al refresh
+fa0960a8	Aggiorna tutti i metadati Aurora
+717c1a94	Aggiorna copertine
+18fbbc7a	Aggiorna metadati Aurora
+8da464bf	Aggiorna immagine
+c729999d	Aggiorna host
+3aea0739	Smussamento del refresh
+eec208c7	Aggiorna, associa, chiudi o dissocia il PC attivo
+bb219663	Aggiorna, associa, chiudi o dissocia l'host attuale.
+cd5af734	Note di rilascio
+fe894866	Ricorda ultima cartella
+e963907d	Rimuovi
+ea7f453c	Rimuovi prima un preferito (limite 32).
+5bfe35bb	Rimuove le voci con link e XEX entrambi mancanti. Il database di Aurora non viene toccato.
+8b9da771	Rimuovi dai preferiti
+8b03acec	Rimuove solo i file dei collegamenti indicizzati di MoonX360.
+17186bf7	Rimuovi associazione
+e9b8d54b	Rimuovi host salvato
+5da2fd48	Rimuovere l'host salvato?
+90e21255	Rimuove il profilo automatico di questo gioco.
+01b58a62	Rimuove l'host salvato. Credenziali del client e altri PC associati restano.
+66ab472d	Rimuove questa voce dalla cache. I certificati restano; il rilevamento può ritrovare il PC.
+d3f4cb89	Rinomina
+85aa47dd	Rinomina non riuscita
+3d21d6ca	Rinomina elemento
+2a04c805	Rinomina profilo
+5b8945b4	Tempo di rendering per fotogramma
+e72008fa	Renderer
+8fc019d4	Riapre l'ultima cartella visitata al prossimo avvio.
+1b6946cc	Rapporto non salvato
+a77eaa4a	Indicato dall'hardware video di Xbox.
+c26bf60f	Richiesto
+c06d4ecd	Richiesto / decodificato
+e0611f81	Uscita audio richiesta su Xbox e riproduzione simultanea sul PC.
+4fb0149d	Bitrate richiesto: 1-70 Mbps. Cambiarlo mantiene decoder e immagine attuali e sceglie Personalizzato. Si applica alla prossima connessione.
+1b6b2965	Richiede firmware del PC, scheda di rete e impostazioni di alimentazione compatibili con Wake-on-LAN.
+0cba90c4	Richiede la console a 480i (60 Hz) e t240.xex v2.0+ verificato.
+44c57abd	Ripristina
+91120b6d	Ripristina impostazioni CRT
+819e3503	Ripristinare le impostazioni CRT?
+03b7924c	Ripristina Esplora file
+e7281fd9	Ripristinare Esplora file?
+639555de	Ripristina impostazioni app
+ddfb12fc	Ripristinare le impostazioni dell'app?
+f5546dd5	Ripristina aspetto
+308efa74	Ripristina calibrazione
+929c72de	Riporta a 0 px gli spostamenti orizzontale e verticale dell'immagine.
+67431dee	Ripristina solo i comandi Desktop e il suo avvio automatico.
+5153d646	Ripristina le preferenze; mantiene PC salvati, associazione e profili con nome.
+39c90eb7	Ripristina predefinito
+3ac2cab8	Risoluzione con cui MoonX360 disegna menu e immagine dello stream: Auto, 480p widescreen, 720p, 1080p o 640x480 (4:3). Xbox la scala sulla sua uscita video. Si applica al riavvio dell'app; non cambia la modalità del cavo o della TV.
+f797ad63	Risoluzione richiesta al PC per il prossimo stream. A: inserisci una dimensione. Sinistra/Destra: dimensioni comuni. Risoluzione dell'interfaccia e uscita video di Xbox sono impostazioni separate.
+b134bd55	Riavvia
+b67e175b	Riavviare MoonX360?
+87348977	Riavvia Xbox
+f020de93	Riavvia app
+75e066a6	Riavviare l'app?
+5540b532	Riavvio annullato
+f531edc7	Riavvia console
+af2c3d8e	Riavvia ora
+e3414eef	Riavviare ora per ripristinare la versione precedente?
+143579b5	Riavvia o spegni Xbox dopo la conferma.
+e4285e46	Riavvio richiesto.
+bdc23a52	Riavvia l'app, ripristina le preferenze o gestisci l'alimentazione di Xbox.
+3b9236b2	Riavvia la console dopo la conferma. Nessuna azione viene inviata al PC.
+dfb952d6	Riavvio non disponibile
+3cbe6d6b	Ripristina
+5d8f0ea7	Ripristina i valori predefiniti di filtro di scala, nitidezza, proporzioni e posizione dell'immagine CRT.
+500b0711	Ripristina posizione, dimensione, overscan e scala intera CRT predefiniti.
+42498a90	Ripristina predefiniti Desktop
+b471bee8	Ripristinare i predefiniti Desktop?
+4fc93852	Ripristina le preferenze di vista e comportamento di Esplora file.
+73c291a3	Riporta filtro di scala, nitidezza CRT, proporzioni, posizione e area sicura ai valori CRT predefiniti.
+9112d7b6	Ripristinare la visualizzazione dell'app?
+7ca5391b	Riporta entrambe le levette a 0-100%.
+2cf14ecf	Ripristina vista, ordinamento e conferme predefiniti.
+c0aa7074	Ripristina solo destinazione dell'app, layout e margine salvati prima della configurazione CRT. Le altre preferenze restano. Serve il riavvio dell'app.
+42a3b6d1	Ripristina visualizzazione precedente
+4b784053	Ripristina versione precedente
+ea7e7e07	Ripristinare la versione precedente?
+81a9ef99	Ripristina il percorso configurato originale.
+3edfa161	Ripristina lo sfondo geometrico originale e il colore verde.
+f07d1268	Ripristino non disponibile
+b3bd0b5a	Riprendi
+a3512356	Riprova connessione
+ad764a39	Nuovo tentativo in stereo...
+24f096b2	Torna
+cdac2610	Torna alla Dashboard
+356e92f7	Torna senza cambiare l'alimentazione della console.
+cfa4b2f6	Torna senza cambiare le impostazioni.
+d8c75494	Disponibilità, associazione e controlli consigliati.
+954daa8b	Destra
+935c910a	Levetta destra: cursore  |  Tieni X per ripetere Canc  |  R3: doppia levetta sperimentale
+68233939	Clic destro
+59c9c6b6	La levetta destra scorre in verticale e orizzontale.
+4d78ec7d	Radici
+b1b39260	Esegui
+1cafa7f6	Esegui azione
+92b1bb86	Analisi / dettagli
+6ecaed96	Avvia test
+38d22722	App in esecuzione
+399e8193	In esecuzione sul PC
+9525ae17	Sicuro
+11468499	Profilo sicuro selezionato
+d51b53d4	Stessa destinazione
+17f06cfd	Dal campione alla coda Moonlight
+efc007a3	Salva
+e252f56d	Salva come nuovo profilo
+12542844	Salva l'attuale come nuovo profilo
+2416cf00	Salva i parametri effettivi di stream, decoder, presentazione e audio come nuovo profilo con nome.
+6cbb34d1	Salva le preferenze di avvio globali.
+3820207f	Salva solo questo host e questa applicazione.
+082be225	Salva le preferenze e riapre l'app. Non riavvia Xbox.
+f597c0e8	Salva profilo
+49c8333d	Salva modifiche al profilo
+997d2863	Salva rapporto di sessione
+1a35421b	Salva le impostazioni ed esegue l'azione di alimentazione scelta.
+91d31957	Serve un PC salvato
+08a3b1f7	PC salvati, azioni host e rilevamento automatico.
+57caa469	PC salvati, associazione e profili con nome sono stati conservati.
+340d20b0	PC salvati e rilevati
+4ae3f065	I checkpoint salvati mostrano dove si è fermata l'esecuzione, non un backtrace del crash. Un crash improvviso può perdere il log in RAM. Attiva l'acquisizione diagnostica prima di riprodurre un problema.
+17c6f2e0	Host salvato non trovato
+a5924d12	Host salvati disponibili. Y cerca di nuovo.
+3c7f9c93	Profilo salvato
+f5cf42ed	La risoluzione di stream salvata non è supportata ed è stata conservata.
+64444c51	Salva last-session.txt nella cartella moonlight dopo lo stream. Nessuna scrittura su disco né disegno extra durante lo stream; sostituisce il rapporto precedente.
+29cedb99	Scala per multipli interi per mantenere pixel nitidi, con bande nere.
+253f48af	Filtro di scala
+79c3cf69	Filtro di scala, nitidezza, proporzioni, regolazione schermo e stato uscita per schermi CRT.
+734a1410	Regolazione schermo
+090a3c80	Scorri
+1a588b2a	Velocità di scorrimento
+bce06414	Cerca
+1c9edbab	Cerca nella libreria
+b18a8628	Ricerca in rete...
+bb6f4a2a	Vedi analisi
+f533a085	Vedi dettagli misurati
+85982229	Seleziona
+f11e1db7	Seleziona / Contrassegna
+b3616b75	Scegli cartella di Aurora
+6020dda2	Scegli cartella di Aurora
+8fee7ec4	Scegli XEX di MoonX360
+c924e1ad	Scegli cartella collegamenti
+81b80b22	Scegli XEX
+a1caf6bf	Scegli un'immagine PNG o JPEG dalla memoria locale.
+eee8cd61	Scegli un PNG o JPEG valido fino a 2048 x 2048 e 8 MiB.
+c5666fa4	Scegli un'immagine con Scegli sfondo o copia home-wallpaper.png nella memoria.
+20e97c98	Seleziona cartella
+52c6d0a3	Seleziona immagine
+5fbb82a7	Seleziona questo PC all'avvio dell'app.
+d20c3baf	Scegli questa cartella
+9a976fc2	Selezionato
+6eb4ff9e	Il file scelto non si apre o non ha un'intestazione XEX2.
+55ec0418	Il file scelto non ha un'intestazione XEX2 valida.
+2ac5ae73	Indirizzo di rete scelto.
+6cf4e5be	Invia pacchetto
+4248b561	Invio pacchetto di riattivazione...
+2705340c	Invia la richiesta standard di ottimizzazione GameStream sops=1. Risoluzione/FPS con mode=WxHxFPS; l'host decide le modifiche a gioco e schermo.
+031cfc25	Sensibilità
+8c66ee8b	Identità del server
+e107e9fb	Cronologia sessioni, prestazioni, diagnostica tecnica e integrazione Aurora.
+6319fa38	Imposta prima un MAC host valido.
+241f4d7b	Imposta il MAC della scheda di rete che supporta Wake-on-LAN.
+c7f73bb5	Impostazioni
+f9aed2bc	Impostazioni mantenute per questa sessione
+87b5a3d8	Impostazioni non ripristinate
+e0eb91a8	Impostazioni non salvate
+9050592b	Impostazioni ripristinate
+f5aee839	Fotogrammi video condivisi
+05881834	Sharp-Bilinear
+469d5b18	Maiusc
+1381284a	Brevi suoni per navigazione e azioni nei menu.
+8666024a	Stato collegamenti
+50b23607	Collegamento eliminato
+8164f536	Collegamento non creato
+81e14c4b	Collegamento non eliminato
+ee06c40c	Collegamento non ricreato
+36dffffe	Profilo collegamento
+dc4ea0e6	Collegamento ricreato
+90c93523	Scorciatoie
+677c8639	Cartella collegamenti
+a96b213b	Stato cartella collegamenti
+efe6b0ad	Mostra estensioni
+0faf790c	Mostra dimensioni file
+9f00f750	Mostra file nascosti
+1aeb1f84	Mostra riquadro anteprima
+338d44b4	Mostra l'uso reale delle risorse dell'interfaccia.
+3ddd33dc	Mostra il pannello dettagli e anteprima a destra.
+136b4083	FPS mostrati
+7485223a	Mostra FPS misurati, scarti locali, tempo di decodifica/render, RTT, elaborazione host, dati video e code. Testo aggiornato ogni secondo; un quad GPU in più per fotogramma mostrato. Disattivato evita il costo. Si applica al prossimo stream. Gli intervalli tra fotogrammi non sono perdita di pacchetti; i Mbps dei dati non sono la banda totale.
+e7503965	Spegni
+aba787e0	Spegni Xbox
+eb901ab9	Spegni console
+eeb1f117	Spegne la console dopo la conferma. Nessuna azione viene inviata al PC.
+f5171c93	Barra laterale
+6250022a	Gli aggiornamenti firmati sono verificati con Ed25519 e SHA-256 su HTTPS convalidato.
+4fb3a2c2	Firma non riuscita
+de72ea9e	Semplice
+7b02aacc	Levetta singola
+b7152342	Dimensione
+dd43b59e	In sospensione
+7f93ca7e	Fluido
+f20dae1b	Intensità smussamento
+09f8bd61	Viola tenue
+9ad05227	Software
+8565b148	Ripieghi software dei fotogrammi
+e5d6de68	Grafite pieno
+119cfc3d	Alcuni file delle copertine non sono stati rimossi.
+311158ca	Ordina per
+6f7105d2	Ordina per...
+5798e537	Direzione ordinamento
+5b5417c8	Ordine
+1a0143dc	Ordina per data
+5fa54130	Ordina per nome
+40aebef7	Ordina per dimensione
+0f6b29e0	Ordina per tipo
+63360889	I percorsi di origine e destinazione coincidono.
+6d8c9b12	Spazio
+d96e5b2d	Stabile
+8478f241	Identità stabile ricevuta da questo host.
+2dfa6607	Standard
+ec561ade	Standard / 720p30 / 6 Mbps. Si applica alla prossima connessione.
+b18f262a	Avvia in modalità Desktop
+67a04c79	Avvia ora
+c4bd3251	Inizia a giocare
+2b9b7b2f	Avvio di %s
+439e1be0	Avvio di %s...
+69269a68	Avvio di MoonX360...
+8e370349	Avvio dell'app...
+b35130d5	Avvio dell'applicazione...
+bae7d5be	Stato
+f4f390b6	Stereo
+a952ad1e	Stereo di default. Il 5.1 richiede un'uscita surround configurata; altrimenti stereo.
+7f49d722	Ripiego stereo: XAudio2 non ha potuto creare una sorgente 5.1.
+de11d165	Ripiego stereo: l'uscita XAudio2 ha meno di sei canali.
+bc6ecf98	Ripiego stereo: configura un'uscita 5.1 nella Dashboard Xbox.
+034f2b64	Ripiego stereo: l'host ha negoziato lo stereo.
+bfa464e2	Ripiego stereo: interrogazione delle capacità di uscita non riuscita.
+41460eba	Levetta
+604a4a84	Calibrazione levette
+4ce5778e	Arresta app
+34894b23	Arresta sul PC
+6ae7e494	Arresto app
+7daf62f7	Arresto sicuro della sessione.
+182bcf5c	Arresta l'app sul PC scelto.
+80084724	Unità di archiviazione
+b1b3f641	Il dispositivo di archiviazione non è più disponibile.
+0f0e378b	Operazione di archiviazione non riuscita. La memoria esistente è conservata. Riavvia per recuperare un aggiornamento di profilo in sospeso.
+bc9ca3ad	Errore di lettura/scrittura della memoria.
+fdc3b4f6	Salva solo l'identificativo del profilo; all'avvio si usano le modifiche successive.
+df063869	Stream
+d1d9c507	Profilo di stream
+46685bcd	Impostazioni stream
+6f33c98d	Compatibilità stream
+c0a0b637	Stream terminato
+af54c5c5	La negoziazione dello stream ha superato il tempo limite. Controlla il PC e riprova.
+9715d32d	Risoluzione dello stream
+d721f4ad	Impostazioni stream
+9141aecf	PC di streaming
+208aec84	Interfaccia di streaming
+c33ef255	Consigli di streaming
+b148ed24	Allunga
+42abedc4	Suggerimenti disattivati
+bd25e2f2	Pressione persistente di ricostruzione RTP/FEC. Prova un bitrate più basso nella prossima sessione; il collegamento locale non identifica tutto il percorso fino al PC.
+9f3dbaa4	Cambia app
+a91f83cf	Cambiare applicazione?
+750e0741	Passare al canale beta?
+799ee88e	Cambia finestra
+5a157c22	Cambio applicazione
+22ad664e	Simboli
+bc0792d8	Sistema
+bff06104	GPU di sistema (sperimentale)
+9c5249f5	GPU di sistema non è disponibile in questa versione. Mancano l'ABI H.264 privata, il blocco del motore e il contratto di svuotamento GPU sicuro. Scegli FFmpeg (stabile) o Auto.
+dbb67ccd	TV CRT (4:3)
+fe06eb64	Tab
+4ab7fcfe	Coda non misurata
+6c1d4e53	Barra delle applicazioni
+9e155c0c	Diagnostica tecnica
+c3328c39	Testo
+9c734cfd	Inserimento testo
+efb2c594	Impossibile mettere in coda il testo. Riprova o usa la tastiera di Windows.
+052be23b	Impossibile inviare il testo. Prova la modalità Componi o Diretto.
+9b0a02fb	Testo non inviato e conservato. Start riprova; B annulla.
+9ccbd022	Solo testo
+960373f3	Anteprima testo
+d0ac93be	Anteprima testo (max 8 KB)
+19a6847f	L'indirizzo IP del PC con Vibepollo o Sunshine.
+28fba7e5	Il PC a questo IP ha un'identità diversa. Scegli di nuovo il PC corretto in Computer.
+a45782bf	Il PC non ha confermato in tempo l'arresto dell'app.
+15d5128a	L'indirizzo appartiene a un altro PC. La sua identità è stata rifiutata.
+84081cb5	L'app continua sul PC. Usa «Chiudi app in esecuzione» per chiuderla.
+13df32ab	Il profilo salvato assegnato manca o non è leggibile. Verranno usate le impostazioni di stream attuali.
+7288b19c	Impossibile creare il certificato, quindi l'associazione non è possibile.
+fbe1bbbd	La console non ha accettato questa azione.
+547ddddd	Il dispositivo o la cartella non è più accessibile.
+6fdf9f81	Il computer host resta acceso.
+9bb76eb3	L'host è associato. Verifica disponibilità dell'encoder, firewall e porte di streaming. Prova lo stereo e un profilo più leggero per isolare il problema.
+122ee184	L'host non autorizza più questo dispositivo. Verifica associazione e permessi sul PC.
+941dddf2	Il PC ha inviato una dimensione di stream non supportata. Scegli dimensioni pari fino a 1920x1080, o fino a 2560 di larghezza per stream fino a 256 righe.
+be1373e5	Il prossimo stream registra fino a 600 fotogrammi / 40 MiB (circa 10 secondi a 60 FPS).Registra separatamente ogni numero di slice richiesto. Torna qui dopo lo stream.
+7df65d37	L'apertura è scaduta senza video utilizzabile. Controlla il PC e riconnettiti.
+4dae65a2	Tempo scaduto o PC scelto cambiato. Aggiorna e riprova.
+7fbd793a	L'operazione non è stata avviata. Libera risorse e riprova.
+51e5a61f	La versione del protocollo è distinta da quella del software dell'host.
+89a9802a	Impossibile inizializzare il generatore di numeri casuali.
+98da4a62	L'app in esecuzione è cambiata. Aggiorna la libreria prima di arrestarla.
+d36f90ee	Il server GameStream scelto è disponibile.
+524f09ab	La cartella scelta non è più accessibile.
+23952c20	La sessione si è fermata in sicurezza. Riconnettere con le impostazioni attuali?
+e689fc63	Il dispositivo di archiviazione ha poco spazio. Le impostazioni precedenti sono state conservate.
+a797e309	Tema
+4ae6c97d	Questo PC non supporta MPEG-2. È stato usato H.264.
+912f9556	Questo PC non è associato a MoonX360
+264b03b7	Questo PC riconosce la console. Avvio delle app e input dipendono dai permessi di questo client sul PC.
+708f75bb	Questa app non ha una sessione attiva sul PC.
+af72b29e	Cambia solo i metadati di Aurora; l'avvio diretto resta invariato.
+9570b147	Cambia solo destinazione di rendering, layout e margine dell'interfaccia. Serve il riavvio dell'app. L'uscita component deve essere 480i, con modalità TV 16:9 disattivata.
+6902362b	Questo dispositivo o cartella non è più accessibile.
+d0408127	Questa diagnosi non cambia configurazione né permessi dell'host.
+60db81ce	Questa cartella è vuota.
+a4ea7bba	Questo host legacy non ha un'identità del server salvata. Riconnettiti all'indirizzo noto o scegli il PC in Computer per aggiornarlo.
+d050afba	Questo percorso supera il limite dei percorsi dei collegamenti.
+d29992ad	Questa cartella di sistema o dell'app è protetta.
+93f2967a	Questo aggiornamento richiede un launcher permanente più recente. Installa manualmente l'ultimo pacchetto. Impostazioni moonlight e chiavi di associazione restano.
+afa38b7b	Cadenzato dal timestamp
+d5e14b06	Attiva/disattiva
+494b1f14	Troppi elementi in questa cartella. Inserisci il percorso manualmente.
+547b518e	Trasferimento YUV totale
+042c862e	Riprova
+8807c2b3	Disattiva
+26563efc	Attiva
+3deb7456	Tipo
+404ea4fa	Digita per i suggerimenti
+4ea91ad0	Modalità di digitazione
+aabf5035	Risorse dell'interfaccia
+d34c04eb	Area sicura dell'interfaccia
+eb89b892	Unità USB 0 (Usb0)
+9591e4ff	Unità USB 1 (Usb1)
+a26a870f	Unità USB 2 (Usb2)
+49e7c61e	Unità USB 3 (Usb3)
+42b73c86	Unità USB 4 (Usb4)
+d92c84ba	Unità USB 5 (Usb5)
+d85f67e7	Unità USB 6 (Usb6)
+69782916	Unità USB 7 (Usb7)
+1578fdb2	Unità USB 8 (Usb8)
+cd92bf0a	Unità USB 9 (Usb9)
+edfe7037	Memory Unit USB 0
+831d8c46	Memory Unit USB 1
+baf808aa	Memory Unit USB 2
+51ff8b5e	Memory Unit USB 3
+1cbfc583	Memory Unit USB 4
+2c9c1f79	Non disponibile
+24f1daf0	Non disponibile (480i)
+db342a53	Non disponibile (attiva l'overlay dettagliato)
+bc7819b3	Sconosciuto
+a391f513	Sconosciuto / prove insufficienti
+abdb7e93	Stato uscita CRT sconosciuto
+afabdc7d	Host compatibile sconosciuto
+9c293ad4	Dissocia
+6ff2eea9	Dissociazione
+ef59cb13	Instabile
+14052a4d	Dimensioni di stream non supportate.
+d87f48b0	Risoluzione di stream non supportata
+0ff59ecd	Su / Giù
+24885aff	Su Giù
+21f1865b	Aggiornamento disponibile
+3dcd27a1	Aggiornamento disponibile.
+ae939b95	Canale di aggiornamento
+1b73297f	Aggiorna i metadati mostrati senza ricreare l'avvio diretto.
+1fd080d5	Aggiornamento pronto
+0d485f2d	Lo stato dell'aggiornamento è danneggiato.
+f2f8570d	Aggiornato
+1d4d43cc	Usa
+db78ac2b	Usa CRT (640x480)
+55da5389	Usa layout CRT
+f728f236	Usa impostazioni attuali
+2228da44	Usa larghezza e altezza pari, ad es. 1024x768
+145ef92a	Usa larghezza e altezza pari, ad es. 800x600 o 1024x768. 2560 di larghezza è limitato a 256 righe.
+58d0f500	Per questa sessione: 480p60 a 4 Mbps, pacchetti da 768 byte e deblocking H.264 completo.
+b9e1a5ad	Usa profilo del gioco/attuale
+2d8b3d6b	Usa il profilo del gioco/attuale, uno di fabbrica o uno salvato.
+0643eecb	Usa profilo
+e21eed6e	Usa, modifica, rinomina o elimina profili da Profilo di stream.
+abf5f788	Usa dimensione/FPS di stream richiesti. La configurazione dello schermo resta sul PC.
+c785dc24	V-Sync
+a4a9a770	Verifica l'indirizzo e ritrova lo stesso PC nella rete locale.
+431cae02	Base stabile validata per uscita CRT 480i/480p senza plugin.
+033e33e0	Cache delle miniature validate su questo dispositivo.
+480a10fb	Verifica dell'app sul PC scelto.
+cb213c25	Eseguibile XEX2 verificato
+60ba67a5	Verifica aggiornamento
+29e9b4d6	Verifica aggiornamento.
+2da600bf	Versione
+f2a31e6a	Posizione verticale
+cd9ef308	Dimensione verticale
+bc17c1f0	Video
+f4b1ad83	Aggiornamento e recupero video
+b1cfe69d	Bitrate video (Mbps)
+534048d6	Codec video
+e2e561fb	Codec video, fotogrammi video condivisi e impostazioni del decoder per il prossimo stream.
+54953c82	Decoder video
+e00390b3	Decoder video non disponibile
+3da44fc2	Uscita video indicata da Xbox (sola lettura). La modalità HDMI, VGA o component si imposta nella Dashboard Xbox.
+80daadb5	Presentazione video: Adatta allo schermo (predefinito), Pixel per pixel (1:1), Ritaglia a 4:3, 16:9, Allunga o Personalizzato.
+99cab3ce	Video pronto
+6942b82e	Risoluzione video, frequenza fotogrammi, bitrate, adattamento, V-Sync e qualità immagine. Si applica alla prossima connessione.
+cec5fea1	Video bloccato
+32c6ff11	Flusso video interrotto
+69bd4ef9	Vista
+f930cc9e	Vedi analisi
+4c3958dd	Vedi log
+9d291775	Vedi metriche
+972c8f47	Vedi utilizzo
+002eec34	Tastiera virtuale
+7209c1d7	Display virtuale
+d1903b6f	Le copertine visibili si aggiorneranno all'apertura della libreria.
+3b18e8e3	Volume
+558dc155	Attende il refresh della TV prima di mostrare un fotogramma (niente tearing). Disattivato riduce un po' la latenza.
+33d30632	In attesa
+3468726d	In attesa dell'audio...
+07cc2aeb	In attesa del primo fotogramma...
+ae2b7a64	In attesa del primo fotogramma video...
+e3ca69ef	In attesa che il PC chiuda la sessione precedente.
+faa33563	In attesa del PIN sul PC. B annulla.
+6ea4d9cb	Riattiva / Connetti
+8cc7ad52	Riattiva PC
+85117b74	Riattiva alla connessione
+85cce246	Riattiva, rinomina, associa, dimentica o cambia le impostazioni avanzate dell'host.
+f5138d95	Wake-on-LAN
+0660b0e9	Sfondo non caricato
+6e416145	Sfondo non salvato
+22a69dd7	Sfondo salvato; non è stato possibile salvare la scelta dello sfondo.
+c7207074	Ambra caldo
+7caae989	Avviso: tempo scaduto in attesa della conferma del ripristino 480i
+f7def552	Impossibile trovare questo PC nella rete locale.
+45d03571	Larghezza e altezza devono essere pari per H.264 4:2:0.
+41a264a5	La larghezza supera il limite di 2560 pixel del decoder.
+5794bda0	Le larghezze oltre 1920 sono limitate a stream fino a 256 righe.
+4973f4c5	Win
+bff1a8f4	Win bloccato: premi un tasto (es. D/R/Tab) o di nuovo Win per il menu Start
+26d9c28d	Windows
+bc261c05	Esplora file di Windows
+f8503997	Tastiera di Windows
+db1df6ff	Via cavo
+b4ec1067	Wireless
+2e581616	Wireless stabile
+c76f5619	Collegamento wireless di Xbox
+dd35487a	Scrivibile
+37594ba4	Scrive il collegamento per questo host e App ID.
+2a5ffe0b	Metadati Xbox 360
+c87bb23a	Title ID dei metadati Xbox 360
+8de85b44	XEX Xbox 360
+e75b8145	Uscita analogica Xbox 360 non disponibile nella build host
+fef4ce5e	Guida Xbox aperta (480i ripristinato in sicurezza)
+5226702f	Uscita audio di Xbox
+2dc8bd2d	Verde Xbox
+79c83ff3	Y apre la tastiera scelta. La tastiera MoonX360 è quella predefinita.
+5397e058	Sì
+68680fa2	Sei aggiornato.
+e3058cac	Il tuo PC
+1e0d3c57	I tuoi giochi
+b5b264d4	Il tuo PC di streaming
+f79a2222	controller
+49ca30df	controller
+4979d619	unità
+147d9c57	unità
+f8d3a79f	per Xbox 360
+86dd1cf4	host
+aa560563	launch-settings.tsv contiene dati o checksum non validi. Le impostazioni precedenti sono state conservate.
+63432a00	launch-settings.tsv usa una versione non supportata. Il file è stato conservato.
+835f3b50	selezionati
+2a81727d	t240.xex non ha confermato il passaggio a 240p
+a1abd0fb	Plugin t240.xex
+fe443aef	Plugin t240.xex non rilevato

@@ -42,6 +42,16 @@ int main(void)
         recording[23]^=1;assert(!xdk_capture_info_parse(meta,recording,sizeof(recording),&info));
         assert(!info.slices);recording[23]^=1;
         assert(!xdk_capture_info_parse(NULL,recording,sizeof(recording),&info));
+        sprintf(meta,"capture_bytes=24\nfingerprint=%08x\nwidth=1280\nheight=720\ntarget_fps=60\nbitrate_kbps=30000\nslices_requested=24\n",
+            xdk_capture_fingerprint(recording,sizeof(recording)));
+#if XDK_H264_LEAN_REPLAY
+        assert(xdk_capture_info_parse(meta,recording,sizeof(recording),&info));
+        assert(info.slices==24);
+        strcat(meta,"codec=mpeg2\n");
+        assert(!xdk_capture_info_parse(meta,recording,sizeof(recording),&info));
+#else
+        assert(!xdk_capture_info_parse(meta,recording,sizeof(recording),&info));
+#endif
     }
     for (i = 0; i < sizeof(recording); i++)
         assert(!xdk_capture_valid(recording, i));

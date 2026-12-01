@@ -226,13 +226,18 @@ int main(void)
     std::vector<uint32_t> custom(1280*720);
     for(int y=0;y<720;y++)for(int x=0;x<1280;x++)custom[y*1280+x]=(x&1)?0xFFF4A431u:0xFF1768C1u;
     ui_home_set_user_wallpaper(custom.data(),1280,720);ui_set_appearance(3,0);
+    uint32_t *prepared=ui_home_prepare_user_wallpaper(custom.data(),1280,720);
+    assert(prepared);
     ui_draw_library(&host,recent,4,0,"All Apps");
     cmd=ui_draw_commands(&command_count);bool retained_custom=false;
     for(int i=0;i<command_count;i++)if(cmd[i].kind==UI_IMAGE && cmd[i].iw==1280 && cmd[i].ih==720) {
         const uint32_t *wall=(const uint32_t*)cmd[i].pixels;
         assert(wall[100*1280+100]!=wall[100*1280+101]);retained_custom=true;
+        assert(!memcmp(wall,prepared,1280*720*sizeof(*prepared)));
     }
     assert(retained_custom); /* Library shares the sharp custom wallpaper. */
+    ui_home_apply_prepared_wallpaper(prepared);
+    free(prepared);
     ui_set_appearance(0,0);
     // A different screen may replace active commands; the retained Home remains valid.
     ui_draw_library(&host,recent,4,0,"All Apps");

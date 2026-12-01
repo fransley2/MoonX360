@@ -33,7 +33,10 @@ static bool missing_identity,malformed_current,hold_stop;
 static volatile int switch_cancel;
 static const char *cancel_reply;static bool switch_testing;
 static const char *software="Sunshine";
-struct http_response {int status;char *body;size_t len;};
+struct http_response {int status;char *body;size_t len;bool peer_known,identity_changed;unsigned char peer[32];};
+static uint32_t last_request_ms;
+static int last_http_status;
+static bool peer_matches_record(const char*,const unsigned char*){return true;}
 static int plat_atomic_load(volatile int *p){return *p;}
 static void plat_atomic_store(volatile int *p,int n){*p=n;}
 static uint32_t plat_now_ms(){return tick++;}
@@ -71,6 +74,7 @@ static bool http_get_cancel(const char*,int,bool tls,const char *path,const clie
     if(malformed_current && !strncmp(path,"/serverinfo",11))strcpy(body,"<root status_code=\"200\"><appversion>7.1</appversion><state>SUNSHINE_SERVER_BUSY</state><currentgame>garbage</currentgame></root>");
     r->body=_strdup(body);r->len=strlen(body);return true;
 }
+static bool http_get_peer(const char *a,int b,const char *c,const client_identity *id,int d,volatile int *e,const unsigned char*,http_response *f){memset(f,0,sizeof(*f));f->peer_known=true;return http_get_cancel(a,b,true,c,id,d,e,f);}
 static bool http_get_plain_probe(const char *a,int b,const char *c,int d,volatile int *e,http_response *f){return http_get_cancel(a,b,false,c,ident,d,e,f);}
 /* GS */
 static gs_server server;
@@ -182,7 +186,7 @@ int main(){
 '''
 signatures=['enum gs_error_code gs_error_kind(', 'const char *gs_error(', 'void gs_set_request_cancel(', 'static char *xml_get_from(', 'static char *xml_get(',
  'static const char *xml_span_find(', 'static const char *xml_span_text(', 'static bool xml_span_copy(',
- 'static bool xml_span_identity(', 'static bool xml_status_ok(', 'static bool request(',
+ 'static bool xml_span_identity(', 'static int xml_root_status(', 'static bool xml_status_ok(', 'static bool request(',
  'static bool load_serverinfo(', 'bool gs_launch(', 'bool gs_quit(', 'bool gs_switch_app(', 'void gs_stream_reset(', 'void gs_server_free(']
 code='\n'.join(function(gs,s) for s in signatures)
 application='\n'.join(function(app,s) for s in ['static bool stream_session(', 'static void *quit_task(void *arg)\n{'])

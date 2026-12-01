@@ -49,6 +49,7 @@ static void plat_sleep_ms(unsigned){}
 static bool host_details(){return false;}
 static bool recover_host_ui(){return true;}
 static void refresh_server(){}
+static void connection_diagnosis_menu(){}
 void ui_set_settings_context(int page,int category){context_page=page;context_category=category;}
 void ui_draw_settings_page(const char *title,const ui_setting *rows,int n,int sel){
     Draw d; d.title=title; d.sel=sel;
@@ -109,9 +110,24 @@ static void plat_crt_output_query(struct crt_output_status *st){
     crt_output_evaluate(st,1);
 }
 void ui_set_language(int){}
+/* Simulates XGetLanguage(); queried only when the preference is Auto. */
+static int console_language_stub=UI_XC_LANGUAGE_GERMAN;static unsigned console_language_queries;
+static int plat_console_language(){console_language_queries++;return console_language_stub;}
+static int apply_ui_language(void)
+{
+    int console_language=cfg.language==CONFIG_LANGUAGE_AUTO?plat_console_language():UI_XC_LANGUAGE_UNAVAILABLE;
+    int effective=ui_language_resolve(cfg.language,console_language);
+    ui_set_language(effective);
+    return effective;
+}
 static void choose_wallpaper(){}
 void ui_set_appearance(int,int){}
 void ui_set_motion(bool){}
+void ui_set_effects(bool){}
+void ui_set_theme(int){}
+void ui_set_merged_hosts(bool){}
+void ui_set_backdrop(int){}
+void ui_set_library_layout(int){}
 void ui_set_stream_hud(int,int){}
 static bool plat_restart_available(){return true;}
 static bool plat_restart_app(){return false;}
@@ -280,7 +296,6 @@ int main(){
 '''
 
 code = '\n'.join(function(sig) for sig in [
-    'static void cycle_stream_profile(',
     'static bool tab_key(',
     'static int wait_button(void)\n{',
     'static bool confirm_action(',
@@ -291,6 +306,7 @@ code = '\n'.join(function(sig) for sig in [
     'static void crt_output_status_menu(',
     'static bool settings_child_hidden(',
     'static bool settings_item_hidden(',
+    'static void cycle_stream_profile(',
     'static void settings_menu(void)\n{',
 ])
 Path(sys.argv[1]).write_text(fixture.replace('/* CODE */', code), encoding='utf-8')

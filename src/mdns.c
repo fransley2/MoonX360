@@ -114,9 +114,14 @@ int mdns_candidates(const struct mdns_state *s,struct mdns_candidate *out,int ca
             const struct mdns_address *a=s->addresses+j;
             if(!a->valid || strcmp(v->target,a->name))continue;
             char ip[16];snprintf(ip,sizeof(ip),"%u.%u.%u.%u",a->ip[0],a->ip[1],a->ip[2],a->ip[3]);
-            bool duplicate=false;for(int k=0;k<count;k++)if(!strcmp(out[k].ip,ip))duplicate=true;
+            bool duplicate=false;for(int k=0;k<count;k++)if(!strcmp(out[k].ip,ip) && out[k].port==v->port)duplicate=true;
             if(duplicate)continue;
-            snprintf(out[count].ip,sizeof(out[count].ip),"%s",ip);out[count++].port=v->port;
+            struct mdns_candidate *candidate=out+count++;
+            memset(candidate,0,sizeof(*candidate));
+            snprintf(candidate->ip,sizeof(candidate->ip),"%s",ip);
+            candidate->port=v->port;
+            size_t name_len=strcspn(v->target,".");
+            snprintf(candidate->name,sizeof(candidate->name),"%.*s",(int)name_len,v->target);
         }
     }
     return count;

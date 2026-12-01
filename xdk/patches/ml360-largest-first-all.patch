@@ -1,0 +1,27 @@
+--- a/libavcodec/h264.c
++++ b/libavcodec/h264.c
+@@ -4591,6 +4591,11 @@ static int decode_slice(struct AVCodecContext *avctx, void *arg)
+  * @param h h264 master context
+  * @param context_count number of contexts to execute
+  */
++#ifdef _XBOX
++extern int ff_xbox_slice_order_all; /* ffmpeg_xbox/h264_vmx.c */
++#else
++static const int ff_xbox_slice_order_all = 0;
++#endif
+ static int execute_decode_slices(H264Context *h, int context_count)
+ {
+     AVCodecContext *const avctx = h->avctx;
+@@ -4657,7 +4662,11 @@ static int execute_decode_slices(H264Context *h, int context_count)
+ #if XDK_R47D_DISPATCH_PROFILE
+             dispatch_started = xbox_h264_profile_ticks();
+ #endif
+-            if (postpone && context_count > avctx->thread_count) {
++            /* Moonlight360 v0.5.0 (tuning bit 0x4000000) sorts whenever slices
++             * outnumber threads. Unfiltered (idc 1) and slice-local (idc 2)
++             * slices are as independent as the postponed ones; opt-in via
++             * XVMX_SLICEORDER (ffmpeg_xbox/xbox_dsp.h). */
++            if ((postpone || ff_xbox_slice_order_all) && context_count > avctx->thread_count) {
+                 H264Context *jobs[MAX_THREADS];
+                 int indices[MAX_THREADS], job_results[MAX_THREADS];
+                 /* Long compressed slices first. Preserve the original array

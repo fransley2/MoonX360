@@ -275,6 +275,7 @@ def main() -> None:
             [
                 cl, "/nologo", "/O2", "/W3", "/EHsc", "/D_CRT_SECURE_NO_WARNINGS",
                 "/DMOONX_UPDATE_HOST_TEST=1",
+                "/DMOONX_BUILD_ID=100",  # Fixtures model an installed build 100 upgrading to 101/102.
                 "/I" + str(mbedtls_dir / "include"),
                 *[("/Tp" + str(s)) for s in app_srcs],
                 *mbedtls_objs,

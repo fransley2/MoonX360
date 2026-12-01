@@ -19,6 +19,7 @@
 
 #include "../../src/ui/ui.h"
 #include "../../src/ui/draw.h"
+#include "../../src/ui/present_stats.h"
 #include "../../src/config.h"
 #include "../../src/ui/font.h"
 #include "../../src/system_ui.h"
@@ -31,6 +32,9 @@
 static D3DDevice *dev;
 static CRITICAL_SECTION dev_lock;
 static volatile LONG system_ui_active;
+/* Set when the Guide worker presented over the menu (its black clear). The
+ * menu frame is gone from the screen even if no ui_present() ran meanwhile. */
+static volatile LONG system_ui_overwrote;
 static HANDLE system_listener;
 /* XAM draws the Guide during Present, including when no video arrives or the
  * main thread is joining the transport. Never wait for Guide close in gfx_begin:
@@ -45,6 +49,7 @@ static void system_ui_present(bool idle_only)
         dev->Clear(0,NULL,D3DCLEAR_TARGET,0xff000000,1.0f,0);
         dev->Present(NULL,NULL,NULL,NULL);
         dev->ReleaseThreadOwnership();
+        InterlockedExchange(&system_ui_overwrote,1);
     }
     LeaveCriticalSection(&dev_lock);
 }
@@ -553,6 +558,13 @@ void gfx_end(void)
     dev->ReleaseThreadOwnership();
     LeaveCriticalSection(&dev_lock);
 }
+
+void gfx_quiesce_for_launch(void)
+{
+    if (!dev) return;
+    D3DDevice *d = gfx_begin();   /* intentionally never released */
+    d->BlockUntilIdle();
+}
 void gfx_wait_fence(D3DDevice *d,DWORD fence)
 {
     (void)d;
@@ -1049,21 +1061,28 @@ void gfx_release_ui_textures(void)
     gfx_end();
 }
 
-static bool ui_present_skipped;
-extern "C" bool gfx_ui_present_pending(void) { return ui_present_skipped; }
+/* Attempt / submitted / skipped accounting (src/ui/present_stats.h). A skip
+ * keeps the redraw pending; menu loops retry without blocking. */
+static struct ui_present_stats present_stats;
+static void present_note(int outcome);
+static void present_or_keep_pending(D3DDevice *d);
 
 void ui_present(void)
 {
+    startup_cadence_note(CADENCE_UI_PRESENT);
     perf_ui_end();
-    if(gfx_system_ui_active() || !gfx_ui_ready()){ui_present_skipped=true;return;}
-    ui_transition_tick(GetTickCount());
+    if(gfx_system_ui_active()){present_note(UI_PRESENT_SKIP_SYSTEM_UI);return;}
+    if(!gfx_ui_ready()){present_note(UI_PRESENT_SKIP_NOT_READY);return;}
+    DWORD now=GetTickCount();
+    ui_draw_background_tick(now);
+    ui_tab_motion_tick(now);
     canvas_t *c = ui_canvas();
     D3DDevice *d = gfx_begin();
     int command_count;
     if (ui_draw_commands(&command_count)) {
         if (gfx_ui_draw(d)) {
             gfx_ui_submitted(d->InsertFence());
-            if(!gfx_system_ui_active()){d->Present(NULL, NULL, NULL, NULL);ui_focus_presented();ui_present_skipped=false;}
+            present_or_keep_pending(d);
             gfx_end();
             return;
         }
@@ -1077,7 +1096,7 @@ void ui_present(void)
 
     ui_next ^= 1;
     if(ui_tex[k] && ui_tex_width[k]!=c->w) {
-        if(gfx_fence_pending(ui_fence[k])){ui_present_skipped=true;gfx_end();return;}
+        if(gfx_fence_pending(ui_fence[k])){present_note(UI_PRESENT_SKIP_FENCE);gfx_end();return;}
         ui_tex[k]->Release();
         ui_tex[k]=NULL;
         ui_fence[k]=0;
@@ -1085,14 +1104,14 @@ void ui_present(void)
     if (ui_tex[k] == NULL &&
         FAILED(d->CreateTexture(c->w, c->h, 1, 0, D3DFMT_LIN_A8R8G8B8, 0, &ui_tex[k], NULL))) {
         ui_tex[k] = NULL;
-        ui_present_skipped=true;
+        present_note(UI_PRESENT_SKIP_ALLOC);
         gfx_end();
         return;
     }
     ui_tex_width[k]=c->w;
-    if(gfx_fence_pending(ui_fence[k])){ui_present_skipped=true;gfx_end();return;}
+    if(gfx_fence_pending(ui_fence[k])){present_note(UI_PRESENT_SKIP_FENCE);gfx_end();return;}
     if (!gfx_upload(ui_tex[k], c->px, c->w * 4, c->w * 4, c->h)) {
-        ui_present_skipped=true;
+        present_note(UI_PRESENT_SKIP_UPLOAD);
         gfx_end();
         return;
     }
@@ -1107,6 +1126,28 @@ void ui_present(void)
                   right*(float)GFX_WIDTH/backbuffer_width,bottom*(float)GFX_HEIGHT/backbuffer_height);
     d->SetTexture(0, NULL);
     ui_fence[k] = d->InsertFence();
-    if(!gfx_system_ui_active()){d->Present(NULL, NULL, NULL, NULL);ui_focus_presented();ui_present_skipped=false;}
+    present_or_keep_pending(d);
     gfx_end();
+}
+
+extern "C" bool gfx_ui_present_pending(void)
+{
+    /* Guide closed over an idle menu: repaint once, without waiting for input. */
+    if(!present_stats.pending && !gfx_system_ui_active() && InterlockedCompareExchange(&system_ui_overwrote,0,0)) {
+        present_stats.pending=true;present_stats.pending_since_ms=GetTickCount();
+    }
+    return present_stats.pending || ((ui_tab_motion_active() || ui_draw_background_due(GetTickCount())) && !gfx_system_ui_active());
+}
+extern "C" void gfx_ui_present_stats(struct ui_present_stats *out) { *out = present_stats; }
+static void present_note(int outcome) { ui_present_note(&present_stats, outcome, GetTickCount()); }
+/* Present only while no system UI owns the screen. A frame drawn while the
+ * Guide opened is not on screen: report it so the redraw stays pending. */
+static void present_or_keep_pending(D3DDevice *d)
+{
+    if(!gfx_system_ui_active()) {
+        d->Present(NULL, NULL, NULL, NULL);ui_focus_presented();
+        InterlockedExchange(&system_ui_overwrote,0);
+        present_note(UI_PRESENT_SUBMITTED);
+    }
+    else present_note(UI_PRESENT_DRAWN_HIDDEN);
 }

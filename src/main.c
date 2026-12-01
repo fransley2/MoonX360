@@ -46,6 +46,8 @@ bool plat_crt_240p_active(void){return false;}
 int plat_display_refresh_x100(void) {return 6000;}
 bool plat_system_ui_active(void) {return false;}
 bool plat_power_available(void) {return false;}
+/* libxenon has no XConfig language query: Auto resolves to English. */
+int plat_console_language(void) {return UI_XC_LANGUAGE_UNAVAILABLE;}
 bool plat_power_action(bool restart) {(void)restart;return false;}
 void plat_shutdown_stage(const char *stage)
 {
@@ -228,7 +230,7 @@ int main(void)
     snprintf(console_ip, sizeof(console_ip), "%u.%u.%u.%u", ip >> 24, (ip >> 16) & 255, (ip >> 8) & 255, ip & 255);
 
     storage_init();
-    app_main();
+    app_main(NULL);
     return 0;
 }
 

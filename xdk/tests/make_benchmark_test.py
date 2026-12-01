@@ -13,6 +13,10 @@ out = r'''
 #include <assert.h>
 #include <stdio.h>
 #include "../xdk/ffmpeg_xbox/xbox_dsp.h"
+#include "../xdk/ffmpeg_xbox/mpeg2_vmx.h"
+unsigned ff_xbox_mpeg2_flags;
+static unsigned mpeg2_requested;
+unsigned ff_xbox_mpeg2_validate(unsigned r){mpeg2_requested=r;return r;}
 #include "../src/h264_reference_policy.h"
 #define XDK_H264_REFERENCE_MODE 0
 int ff_xbox_vmx_flags;
@@ -22,6 +26,7 @@ unsigned ff_xbox_loopfilter_mask;
 #define CODEC_FLAG_LOW_DELAY 1
 #define CODEC_FLAG2_FAST 1
 #define AV_EF_CAREFUL (1<<16)
+#define AV_EF_EXPLODE (1<<3)
 #define AV_PIX_FMT_YUV420P 0
 enum AVDiscard { AVDISCARD_DEFAULT=0, AVDISCARD_NONREF=8, AVDISCARD_ALL=48 };
 #define FF_INPUT_BUFFER_PADDING_SIZE 32
@@ -29,7 +34,7 @@ struct AVCodecContext { int flags, flags2, thread_type, thread_count, width, hei
 struct { int fast_flag; } h264_diagnostic={1};
 struct AVFrame { uint8_t *data[3]; int linesize[3]; };
 struct AVPacket { uint8_t *data; int size; };
-static int ff_h264_decoder, call_number, opened_threads;
+static int ff_h264_decoder, ff_mpeg2video_decoder, call_number, opened_threads;
 static uint64_t timer;
 static bool inject_error, corrupt_loop, missing_output;
 #if XDK_SLICE_DISPATCH_BATCHED
@@ -57,7 +62,9 @@ static int avcodec_decode_video2(AVCodecContext *c, AVFrame *f, int *got, AVPack
     return inject_error ? -1 : pkt->size;
 }
 '''
-out += source[source.index('static AVCodecContext *open_h264('):source.index('/* ---------------------------------------------------- render thread */')]
+out += 'static void shared_video_configure(AVCodecContext*) {}\n#define close_h264 close_decoder\n'
+out += source[source.index('static AVCodecContext *open_h264('):source.index('static AVCodecContext *open_stream_decoder(')]
+out += source[source.index('static void close_decoder('):source.index('/* ---------------------------------------------------- render thread */')]
 out += source[source.index('static const struct {', source.index('/* ---------------------------------------------------- benchmark */')):
               source.index('static DWORD WINAPI bench_main(')]
 out += r'''
@@ -83,8 +90,11 @@ int main() {
     uint8_t data[516]={}; uint32_t hashes[101]={};
     b.data=data; b.size=sizeof(data); b.frames=100; b.w=b.h=4; b.ref_hash=hashes;
     for(int i=0;i<100;i++) { uint32_t length=1; memcpy(data+16+i*5,&length,4); }
+    b.hash_run=-1;
     for(int run=0;run<(int)BENCH_RUNS;run++) {
         bench_run(&b,run);
+        if(bench_configs[run].codec!=0){assert(b.skipped[run] && !b.decoded[run]);continue;}
+        assert(!b.skipped[run] && b.hash_run==0);
         assert(!b.failed[run] && !b.mismatches[run] && b.decoded[run]==100);
         assert(opened_threads==bench_configs[run].threads);
         assert(b.p50[run]==50);
@@ -103,6 +113,23 @@ int main() {
     inject_error=true; bench_run(&b,0); assert(b.failed[0] && !b.reference_valid);
     inject_error=false; bench_run(&b,1); assert(b.failed[1]);
     missing_output=true; bench_run(&b,0); assert(b.failed[0] && !b.reference_valid);
+    /* An MPEG-2 capture runs only the MPEG-2 configurations, with their own
+     * reference and the requested VMX mask, and keeps hashes from its first run. */
+    {
+        missing_output=false;inject_error=false;corrupt_loop=false;
+        bench m={}; uint32_t mh[101]={};
+        m.data=data; m.size=sizeof(data); m.frames=100; m.w=m.h=4; m.ref_hash=mh; m.codec=1; m.hash_run=-1;
+        int first=-1;
+        for(int run=0;run<(int)BENCH_RUNS;run++) {
+            bench_run(&m,run);
+            if(bench_configs[run].codec!=1){assert(m.skipped[run]);continue;}
+            if(first<0)first=run;
+            assert(mpeg2_requested==bench_configs[run].mpeg2_vmx && opened_threads==bench_configs[run].threads);
+            assert(!m.failed[run] && !m.mismatches[run] && m.decoded[run]==100);
+        }
+        assert(first>0 && m.hash_run==first);
+    }
+    puts("PASS: MPEG-2 captures run only MPEG-2 configurations with their own reference and VMX masks");
     puts("PASS: actual benchmark FULL/FAST reference isolation, 3/4/5 threads, p99 selection, synthetic mean/p50/max/p95/p99, hashes, decode errors, missing output");
 }
 '''

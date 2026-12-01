@@ -67,6 +67,10 @@ static void gfx_stream_menu_reset(D3DDevice *) { assert(owned && idle); }
 static void plat_shutdown_stage(const char *) {}
 static void plat_diagnostics_checkpoint(const char *) {}
 static void close_h264(int **p) { assert(renderer_joined); free(*p); *p = NULL; }
+static void close_decoder(int **p) { close_h264(p); }
+static void close_mpeg2_parser(void) { assert(renderer_joined); }
+static struct { bool shared_video_frames; } options;
+static void shared_video_trim(void) {}
 static void avcodec_free_frame(int **p) { free(*p); *p = NULL; }
 static void EnterCriticalSection(int *) {}
 static void LeaveCriticalSection(int *) {}

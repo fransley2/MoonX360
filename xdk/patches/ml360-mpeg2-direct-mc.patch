@@ -1,0 +1,70 @@
+--- a/libavcodec/mpegvideo.c
++++ b/libavcodec/mpegvideo.c
+@@ -2605,6 +2605,57 @@ void ff_clean_intra_table_entries(MpegEncContext *s)
+    s->mv       : motion vector
+    s->interlaced_dct : true if interlaced dct used (mpeg2)
+  */
++#ifdef _XBOX
++/* ffmpeg_xbox/mpeg2_vmx.h */
++extern unsigned ff_xbox_mpeg2_flags;
++#define XBOX_MPEG2_DIRECT_MC 8
++
++/* Moonlight360 v0.5.0 (ff_xenon_tune 0x2000000): MPEG-2's commonest
++ * prediction, a forward 16x16 frame-picture block, done here instead of
++ * through ff_MPV_motion's call, switch and codec cases. Same arithmetic as
++ * mpeg_motion_internal for MPEG-2 4:2:0 with field_based 0, same prefetch
++ * as prefetch_motion. Returns 0 with nothing done for anything else,
++ * including a vector outside the picture (the general path logs and skips
++ * it), so the general path keeps every other case. */
++static av_always_inline int xbox_mpeg2_motion(MpegEncContext *s, uint8_t *dest_y, uint8_t *dest_cb,
++                                              uint8_t *dest_cr, op_pixels_func (*pix_op)[4])
++{
++    int motion_x, motion_y, dxy, src_x, src_y, mx, my, uvdxy, uvsrc_x, uvsrc_y, linesize, uvlinesize, off;
++    uint8_t **ref = s->last_picture.f.data;
++    if (!(ff_xbox_mpeg2_flags & XBOX_MPEG2_DIRECT_MC) || s->codec_id != AV_CODEC_ID_MPEG2VIDEO ||
++        s->mv_type != MV_TYPE_16X16 || s->mv_dir != MV_DIR_FORWARD || s->picture_structure != PICT_FRAME ||
++        s->chroma_x_shift != 1 || s->chroma_y_shift != 1 || s->mcsel || s->quarter_sample ||
++        (CONFIG_GRAY && (s->flags & CODEC_FLAG_GRAY)))
++        return 0;
++    motion_x = s->mv[0][0][0];
++    motion_y = s->mv[0][0][1];
++    dxy = ((motion_y & 1) << 1) | (motion_x & 1);
++    src_x = s->mb_x * 16 + (motion_x >> 1);
++    src_y = s->mb_y * 16 + (motion_y >> 1);
++    if ((unsigned)src_x > FFMAX(s->h_edge_pos - (motion_x & 1) - 16, 0) ||
++        (unsigned)src_y > FFMAX(s->v_edge_pos - (motion_y & 1) - 16, 0))
++        return 0;
++    mx = motion_x / 2;
++    my = motion_y / 2;
++    uvdxy = ((my & 1) << 1) | (mx & 1);
++    uvsrc_x = s->mb_x * 8 + (mx >> 1);
++    uvsrc_y = s->mb_y * 8 + (my >> 1);
++    linesize = s->current_picture.f.linesize[0];
++    uvlinesize = s->current_picture.f.linesize[1];
++    /* prefetch_motion(s, ref, 0) */
++    mx = (motion_x >> 1) + 16 * s->mb_x + 8;
++    my = (motion_y >> 1) + 16 * s->mb_y;
++    off = mx + (my + (s->mb_x & 3) * 4) * s->linesize + 64;
++    s->vdsp.prefetch(ref[0] + off, s->linesize, 4);
++    off = (mx >> 1) + ((my >> 1) + (s->mb_x & 7)) * s->uvlinesize + 64;
++    s->vdsp.prefetch(ref[1] + off, ref[2] - ref[1], 2);
++    pix_op[0][dxy](dest_y, ref[0] + src_y * linesize + src_x, linesize, 16);
++    pix_op[1][uvdxy](dest_cb, ref[1] + uvsrc_y * uvlinesize + uvsrc_x, uvlinesize, 8);
++    pix_op[1][uvdxy](dest_cr, ref[2] + uvsrc_y * uvlinesize + uvsrc_x, uvlinesize, 8);
++    return 1;
++}
++#endif
++
+ static av_always_inline
+ void MPV_decode_mb_internal(MpegEncContext *s, int16_t block[12][64],
+                             int lowres_flag, int is_mpeg12)
+@@ -2720,6 +2771,9 @@ void MPV_decode_mb_internal(MpegEncContext *s, int16_t block[12][64],
+                         op_pix = s->dsp.put_no_rnd_pixels_tab;
+                     }
+                     if (s->mv_dir & MV_DIR_FORWARD) {
++#ifdef _XBOX
++                        if (!xbox_mpeg2_motion(s, dest_y, dest_cb, dest_cr, op_pix))
++#endif
+                         ff_MPV_motion(s, dest_y, dest_cb, dest_cr, 0, s->last_picture.f.data, op_pix, op_qpix);
+                         op_pix = s->dsp.avg_pixels_tab;
+                         op_qpix= s->me.qpel_avg;

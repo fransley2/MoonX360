@@ -15,6 +15,7 @@ struct input_settings {
 struct input_session {
     struct pad last[MAX_PADS];
     bool announced[MAX_PADS];
+    bool gamepad_submission_seen;
     int mask;
 };
 
@@ -66,8 +67,9 @@ static bool input_session_step(struct input_session *s, struct pad pads[MAX_PADS
         p->rx = opts->calibrated ? stick_calibrate(p->rx,opts->right_min,opts->right_max) : input_axis(p->rx, opts->deadzone);
         p->ry = opts->calibrated ? stick_calibrate(p->ry,opts->right_min,opts->right_max) : input_axis(p->ry, opts->deadzone);
         if (arrived || mask != s->mask || memcmp(p, &s->last[i], sizeof(*p)) != 0) {
-            LiSendMultiControllerEvent((short)i, (short)mask, p->buttons, p->lt, p->rt,
-                                      p->lx, p->ly, p->rx, p->ry);
+            int result=LiSendMultiControllerEvent((short)i,(short)mask,p->buttons,p->lt,p->rt,
+                                                  p->lx,p->ly,p->rx,p->ry);
+            if(result==0)s->gamepad_submission_seen=true;
             s->last[i] = *p;
         }
     }

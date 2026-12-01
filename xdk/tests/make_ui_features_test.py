@@ -37,17 +37,25 @@ int main(){
       assert(strcmp(ui_translate(helps[i]),helps[i]));
       if(strcmp(labels[i],"FPS"))assert(strcmp(ui_translate(labels[i]),labels[i]));
     }
- for(unsigned i=0;i<sizeof(ui_translations)/sizeof(ui_translations[0]);i++){
-  if(i)assert(strcmp(ui_translations[i-1].en,ui_translations[i].en)<0);
-  if(!*ui_translations[i].es || strcmp(ui_translate(ui_translations[i].en),ui_translations[i].es))printf("Translation lookup failed: %s\n",ui_translations[i].en);
-  assert(*ui_translations[i].es && !strcmp(ui_translate(ui_translations[i].en),ui_translations[i].es));
+ /* Every catalog column through the shared lookup: present entries come back
+  * verbatim, missing or empty ones fall back to the English key. ES and PT-BR
+  * stay complete. */
+ for(int lang=1;lang<CONFIG_LANGUAGE_COUNT;lang++){
+  ui_set_language(lang);
+  for(unsigned i=0;i<sizeof(ui_translations)/sizeof(ui_translations[0]);i++){
+   if(lang==1 && i)assert(strcmp(ui_translations[i-1].en,ui_translations[i].en)<0);
+   const char *col=ui_translations[i].tr[lang-1];
+   if(lang<=CONFIG_LANGUAGE_PT_BR)assert(col && *col);
+   const char *want=col && *col?col:ui_translations[i].en;
+   if(strcmp(ui_translate(ui_translations[i].en),want))printf("Translation lookup failed: lang %d %s\n",lang,ui_translations[i].en);
+   assert(!strcmp(ui_translate(ui_translations[i].en),want));
+   assert(ui_catalog_lookup(lang,ui_translations[i].en)==ui_translate(ui_translations[i].en));
+  }
  }
  ui_set_language(CONFIG_LANGUAGE_PT_BR);
  assert(!strcmp(ui_translate("Video decoder"),"Decodificador de v\303\255deo"));
  assert(!strcmp(ui_translate("FFmpeg (Stable)"),"FFmpeg (Est\303\241vel)"));
- for(unsigned i=0;i<sizeof(ui_translations)/sizeof(ui_translations[0]);i++)
-  assert(*ui_translations[i].pt_br && !strcmp(ui_translate(ui_translations[i].en),ui_translations[i].pt_br));
- assert(!strcmp(ui_translate("Language"),"Idioma") && !strcmp(ui_translate("Save"),"Salvar"));
+ assert(!strcmp(ui_translate("Interface language"),"Idioma da interface") && !strcmp(ui_translate("Save"),"Salvar"));
  ui_set_language(99);assert(!strcmp(ui_translate("Settings"),"Settings"));
  ui_set_language(0);const char *original="Settings";assert(ui_translate(original)==original);
  ui_set_language(1);assert(!strcmp(ui_translate("Starting %s"),"Iniciando %s"));
@@ -119,7 +127,7 @@ int main(){
   ui_draw_main(NULL,NULL,0,0,NULL,0);bounds();
   sk_state keyboard;sk_init(&keyboard,SK_MODE_RESOLUTION,SK_LANG_PT_BR,"Custom stream resolution",NULL,"800x600",12,NULL);
   ui_draw_smart_keyboard(&keyboard);bounds();
-  ui_draw_profiles(hostrows,2,0,1);bounds();
+  ui_draw_profiles(hostrows,2,0,1,-1);bounds();
   int octets[4]={192,168,1,10};
   ui_draw_ip_editor(octets,0);bounds();
   ui_host ph={"PC","192.168.1.10",HOST_UNPAIRED,NULL,NULL};
@@ -174,8 +182,10 @@ int main(){
    int count;const ui_draw_command *commands=ui_draw_commands(&count);int covers=0;bool selected_cover=false;
    for(int i=0;i<count;i++)if(commands[i].kind==UI_IMAGE && commands[i].pixels==art.data()){
     covers++;const ui_draw_command &c=commands[i];
-    assert(c.clip[0]>=SI(56) && c.clip[2]<=cv.w-SI(64) && c.y>=S(198) && c.y+c.h<=S(H-170));
-    if(c.generation==(unsigned)selected)assert(c.x>=S(64)-1 && c.x+c.w<=cv.w-S(64)+1);
+    /* The rail clip reaches 14/12 px past the 64 px gutter so the focus ring is
+     * not cut; the focused cover lifts ~12 px (focus motion), still below the nav. */
+    assert(c.clip[0]>=SI(48) && c.clip[2]<=cv.w-SI(48) && c.y>=S(186) && c.y+c.h<=S(H-170));
+    if(c.generation==(unsigned)selected)assert(c.x>=S(48)-1 && c.x+c.w<=cv.w-S(48)+1); /* lifted focus may grow into the clip margin */
     assert(c.iw==aw && c.ih==ah); // display scaling never changes cover buffer dimensions
     if(c.generation==(unsigned)selected)selected_cover=true;
    }

@@ -572,8 +572,88 @@ int main(int argc, char **argv)
                                                      false, &extracted, err, sizeof(err), NULL, NULL));
         assert(!extracted);
 
-        /* Simulate OTA upgrade to build 102 -> older embedded build 101 never overwrites it */
+        // A newly copied launcher must promote its newer embedded runtime.
+        struct update_embedded_payload replacement = emb;
+        replacement.build_id = 102;
+        replacement.version = "0.2.9-beta";
+        replacement.size = replacement.data_len = p102_bytes.size();
+        replacement.data = (const uint8_t *)p102_bytes.data();
+        replacement.sha256_hex = newer_sha.c_str();
+        assert(update_journal_ensure_embedded_runtime(inst.c_str(), pub_hex.c_str(), &replacement,
+                                                     false, &extracted, err, sizeof(err), NULL, NULL));
+        assert(extracted && sha256_of_file(inst + "\\" UPD_REL_APP_XEX) == newer_sha);
+        assert(sha256_of_file(inst + "\\" UPD_REL_PREV_BIN) == emb_sha);
+        assert(read_text(inst + "\\moonlight\\moonlight.ini") == "host=192.168.15.20\n");
         struct update_journal j;
+
+        /* Rolled back from build 102 (highest=102, active=101): the same
+         * default.xex must not undo the rollback on the next boot. */
+        {
+            std::string poison = inst + "_rolledback";
+            rm_tree(poison);
+            CreateDirectoryA(poison.c_str(), NULL);
+            CreateDirectoryA((poison + "\\updates").c_str(), NULL);
+            CreateDirectoryA((poison + "\\" UPD_REL_RUNTIME_DIR).c_str(), NULL);
+            write_file(poison + "\\" UPD_REL_APP_XEX, p101_bytes.data(), p101_bytes.size());
+            update_journal_init(&j);
+            j.phase = UPD_PHASE_GOOD;
+            j.active_build = 101;
+            j.highest_build = 102;
+            assert(update_journal_save(&j, poison.c_str(), NULL, NULL));
+            update_journal_free(&j);
+            assert(update_journal_ensure_embedded_runtime(poison.c_str(), pub_hex.c_str(), &replacement,
+                                                         false, &extracted, err, sizeof(err), NULL, NULL));
+            assert(!extracted && sha256_of_file(poison + "\\" UPD_REL_APP_XEX) == emb_sha);
+            rm_tree(poison);
+        }
+
+        /* Same build ID, different bytes (rebuilt test candidate): SHA-256 decides. */
+        {
+            std::string same = inst + "_samebuild";
+            rm_tree(same);
+            CreateDirectoryA(same.c_str(), NULL);
+            assert(update_journal_ensure_embedded_runtime(same.c_str(), pub_hex.c_str(), &emb,
+                                                         false, &extracted, err, sizeof(err), NULL, NULL));
+            assert(extracted);
+            struct update_embedded_payload rebuilt = replacement;
+            rebuilt.build_id = emb.build_id;
+            assert(update_journal_ensure_embedded_runtime(same.c_str(), pub_hex.c_str(), &rebuilt,
+                                                         false, &extracted, err, sizeof(err), NULL, NULL));
+            assert(extracted && sha256_of_file(same + "\\" UPD_REL_APP_XEX) == newer_sha);
+            assert(sha256_of_file(same + "\\" UPD_REL_PREV_BIN) == emb_sha);
+            /* Identical payload on the next boot: no re-extract. */
+            assert(update_journal_ensure_embedded_runtime(same.c_str(), pub_hex.c_str(), &rebuilt,
+                                                         false, &extracted, err, sizeof(err), NULL, NULL));
+            assert(!extracted);
+            /* Manual rollback to the previous same-ID runtime survives later boots. */
+            write_file(same + "\\updates\\recover.flag", "manual-combo\n", 13);
+            assert(update_journal_prepare_launch(same.c_str(), pub_hex.c_str(), 1,
+                                                 target, sizeof(target), &rolled_back,
+                                                 err, sizeof(err), NULL, NULL));
+            assert(rolled_back && sha256_of_file(same + "\\" UPD_REL_APP_XEX) == emb_sha);
+            assert(sha256_of_file(same + "\\" UPD_REL_FAIL_BIN) == newer_sha);
+            assert(update_journal_ensure_embedded_runtime(same.c_str(), pub_hex.c_str(), &rebuilt,
+                                                         false, &extracted, err, sizeof(err), NULL, NULL));
+            assert(!extracted && sha256_of_file(same + "\\" UPD_REL_APP_XEX) == emb_sha);
+            DeleteFileA((same + "\\" UPD_REL_FAIL_BIN).c_str());
+            /* A runtime replaced outside the launcher is detected by its contents. */
+            DeleteFileA((same + "\\" UPD_REL_APP_XEX).c_str());
+            write_file(same + "\\" UPD_REL_APP_XEX, p101_bytes.data(), p101_bytes.size());
+            assert(update_journal_ensure_embedded_runtime(same.c_str(), pub_hex.c_str(), &rebuilt,
+                                                         false, &extracted, err, sizeof(err), NULL, NULL));
+            assert(extracted && sha256_of_file(same + "\\" UPD_REL_APP_XEX) == newer_sha);
+            /* Runtime present but journal missing: compare bytes, do not trust blindly. */
+            DeleteFileA((same + "\\updates\\journal.json").c_str());
+            DeleteFileA((same + "\\updates\\journal.json.bak").c_str());
+            DeleteFileA((same + "\\" UPD_REL_APP_XEX).c_str());
+            write_file(same + "\\" UPD_REL_APP_XEX, p101_bytes.data(), p101_bytes.size());
+            assert(update_journal_ensure_embedded_runtime(same.c_str(), pub_hex.c_str(), &rebuilt,
+                                                         false, &extracted, err, sizeof(err), NULL, NULL));
+            assert(extracted && sha256_of_file(same + "\\" UPD_REL_APP_XEX) == newer_sha);
+            rm_tree(same);
+        }
+
+        /* Simulate OTA upgrade to build 102 -> older embedded build 101 never overwrites it */
         assert(update_journal_load(&j, inst.c_str(), pub_hex.c_str(), 101, NULL, NULL));
         j.phase = UPD_PHASE_GOOD;
         j.active_build = 102;

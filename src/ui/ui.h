@@ -38,6 +38,7 @@ struct ui_app {
     bool running;
     bool favorite;
     uint32_t generation;        /* texture cache identity across recycled pointers */
+    const char *detail;         /* optional (e.g. per-app stream profile); NULL = none */
 };
 
 struct ui_setting {
@@ -64,6 +65,7 @@ int ui_apps_columns(void);
 int ui_apps_rows(void);
 
 void ui_draw_splash(const char *status, uint32_t t_ms);
+void ui_draw_startup_splash(const char *status, uint32_t t_ms);
 void ui_splash_restart(void);
 /* ms since the splash first appeared (0 if never shown); one continuous clock from boot */
 uint32_t ui_splash_elapsed(uint32_t now);
@@ -88,7 +90,7 @@ void ui_draw_busy(const char *title, const char *message, uint32_t t_ms);
 void ui_draw_host_failure(const char *title,const char *reason);
 void ui_draw_confirm(const char *title,const char *message,const char *confirm);
 void ui_draw_switch_confirm(int selected);
-void ui_draw_profiles(const struct ui_setting *rows,int n,int selected,int factory_count);
+void ui_draw_profiles(const struct ui_setting *rows,int n,int selected,int factory_count,int more_row);
 void ui_draw_message(int icon, const char *title, const char *text);
 void ui_draw_stats(const char *title, const struct ui_stat *stats, int n, const char *note);
 void ui_draw_stream_stats(const char *title, const struct ui_stat *stats, int n, const char *note, bool retry);
@@ -100,6 +102,8 @@ void ui_draw_log(const char *title, const char *const *lines, int count, int fir
 
 /* Platform: shows the canvas on screen (present_xenon.c / the PC preview). */
 void ui_present(void);
+/* Analog/CRT output: every screen frame keeps the 5 % action-safe margin. */
+void ui_set_frame_crt(bool crt);
 
 struct ui_dashboard {
     const char *profile, *connection;
@@ -117,13 +121,24 @@ void ui_draw_dashboard(const struct ui_host *host,const struct ui_menu_item *ite
 bool ui_home_prepare_cover(const char *host,const struct ui_app *app,uint32_t now);
 void ui_home_cancel_prepare(void);
 void ui_home_set_user_wallpaper(const uint32_t *pixels,int width,int height);
+/* Preparation is CPU-only. The caller frees the result after publishing it on the UI thread. */
+uint32_t *ui_home_prepare_user_wallpaper(const uint32_t *pixels,int width,int height);
+void ui_home_apply_prepared_wallpaper(const uint32_t *prepared);
 void ui_draw_library(const struct ui_host *host,const struct ui_app *apps,int n,int sel,const char *filter);
+/* Library layout (enum library_layout: 0 Classic, 1 Cinematic, 2 Grid). */
+void ui_set_library_layout(int layout);
+int ui_get_library_layout(void);
+/* Navigation step for the active library layout (no activation). */
+int ui_library_navigate(int selected,int count,int dx,int dy);
 void ui_draw_list(const char *title,const struct ui_setting *rows,int n,int sel);
 void ui_draw_advisor(const struct ui_stat *rows,int n,const char *note,bool can_apply);
 
 int ui_dashboard_move(int selected,int dx,int dy,int count);
 void ui_set_page(int page);
+/* Effective language (0..CONFIG_LANGUAGE_COUNT-1), never Auto: resolve the
+ * saved preference with ui_language_resolve() first. */
 void ui_set_language(int language);
+const char *ui_catalog_lookup(int language,const char *english);
 int ui_get_language(void);
 const char *ui_translate(const char *english);
 /* Home: four destinations, one contextual action, up to eight recents, four shortcuts. */
@@ -139,9 +154,22 @@ void ui_draw_performance(const char *grade,const char *mode,float shown,const ch
     const char *latency,const char *cause,const char *note,bool can_apply);
 
 void ui_draw_hosts(const struct ui_setting *rows,int n,int sel,int page,bool searching);
+/* Host Hub (Home layout). theme: enum ds_theme_id. crt: enforce CRT action-safe margins. */
+struct host_hub;struct hub_view;struct ui_frame;
+void ui_hub_frame(struct ui_frame *out,bool crt);
+void ui_draw_host_hub(const struct host_hub *hub,struct hub_view *view,int theme,bool crt,uint32_t now);
 
 /* Global theme, changed only by the local UI outside a streaming session. */
 void ui_set_appearance(int background,int accent);
+/* App-wide theme (enum ds_theme_id). Classic = legacy look; others use the shell. */
+void ui_set_theme(int theme);
+void ui_draw_phone_input(const char *title, const char *url, const unsigned char *qr, int size, const char *status);
+void ui_set_backdrop(int style); /* hub_background.c: 0 contours, 1 waves, 2 aurora, 3 mist */
+/* Host Hub layout: PCs live on Home, so the shell shows PCs/Library/Settings. */
+void ui_set_merged_hosts(bool merged);
+int ui_get_theme(void);
+/* Shell status line (network state 0/1/2, short text) and animation clock. */
+void ui_set_shell_status(int network_state,const char *text,uint32_t now);
 uint32_t ui_theme_accent(void);
 void ui_set_motion(bool enabled);
 bool ui_focus_tick(uint32_t now);

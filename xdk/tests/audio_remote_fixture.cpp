@@ -11,6 +11,8 @@ static bool task_interrupt_transport;static unsigned task_limit_ms;
 static bool launch_active(){return false;}
 static bool launch_cancelled(){return false;}
 static bool launch_prepared=true;
+static int connection_stage;
+static volatile int launch_handoff_failed;
 static volatile int launch_handoff;
 static struct {const void *art;} launch_app;
 static struct {bool launch_resumed;} server;

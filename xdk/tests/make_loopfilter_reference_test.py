@@ -34,8 +34,23 @@ model += source[source.index('static const __declspec(align(16)) uint8_t perm_mr
                 source.index('/* ------------------------------------------------------------ stores */')]
 model += source[source.index('static __forceinline void clear_block16'):
                 source.index('/* ------------------------------------------------------------ loop filter */')]
-model += source[source.index('/* ------------------------------------------------------------ loop filter */'):
-                source.index('/* ------------------------------------------------------------ init hooks */')]
+_lf = source[source.index('/* ------------------------------------------------------------ loop filter */'):
+             source.index('/* ------------------------------------------------------------ init hooks */')]
+# The per-MB deblock block needs XDK-only headers; the console selftest covers
+# it. Here only the install policy around it is exercised, with stubs.
+_lf = _lf[:_lf.index('/* ML360_MB_BEGIN')] + _lf[_lf.index('/* ML360_MB_END */'):]
+model += '#include "%s"\n' % (tests.parent / 'ffmpeg_xbox/h264_lf_strength.h').as_posix()
+model += '''
+#define XVMX_LFSTRENGTH 0x20
+#define XVMX_MBDEBLOCK 0x40
+#define XVMX_SLICEORDER 0x80
+typedef void (*ff_xbox_mb_deblock_fn)(void);
+static ff_xbox_mb_deblock_fn ff_xbox_mb_deblock;
+static int ff_xbox_slice_order_all;
+static unsigned mbdeblock_ok;
+static void xbox_mb_deblock(void) {}
+'''
+model += _lf
 model += source[source.index('void ff_h264dsp_init_xbox('):source.index('void ff_videodsp_init_xbox(')]
 model += reference[reference.index('static av_always_inline av_flatten void FUNCC(h264_loop_filter_luma)'):]
 model += source[source.index('static unsigned rng_state'):source.index('static void fill(')]

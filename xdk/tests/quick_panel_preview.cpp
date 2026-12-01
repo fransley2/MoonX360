@@ -10,6 +10,9 @@
 #include "src/desktop_keyboard_layout.h"
 #include "src/ui/canvas.h"
 #include "src/ui/font.h"
+#include "src/ui/draw.h"
+#include "src/ui/components.h"
+#include "src/ui/smart_keyboard_remote.h"
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "third_party/stb/stb_image_write.h"
 typedef unsigned DWORD;
@@ -28,8 +31,8 @@ static unsigned snapshot,tick,desktop_snapshot;
 static unsigned input_desktop_snapshot(){return desktop_snapshot;}
 static void input_desktop_ui_unavailable(){}
 static int style,language;
-struct ui_translation {const char *en,*es,*pt_br;};
-#include "src/ui/quick_translations.h"
+/* Real catalog lookup from ui.c (linked), per preview language. */
+const char *ui_catalog_lookup(int language,const char *english);
 static bool gfx_fence_pending(DWORD){return false;}
 static void gfx_wait_fence(D3DDevice*,DWORD){}
 static bool gfx_upload(D3DTexture *t,const void *p,int pitch,int,int rows){for(int y=0;y<rows;y++)memcpy(t->pixels.data()+y*t->w,(const char*)p+y*pitch,t->w*4);return true;}
@@ -50,12 +53,19 @@ static bool input_mouse_active(){return false;}
 static void input_quick_ui_unavailable(){}
 static int audio_output_channels(){return 2;}
 static uint32_t ui_theme_accent(){return 0xFF72C840;}
-static const char *ui_translate(const char *s){
-    if(!language)return s;
-    for(unsigned i=0;i<sizeof(quick_translations)/sizeof(quick_translations[0]);i++)
-        if(!strcmp(s,quick_translations[i].en))
-            return language==2?quick_translations[i].pt_br:quick_translations[i].es;
-    return s;
+static const char *ui_translate(const char *s){return ui_catalog_lookup(language,s);}
+/* Desktop keyboard as input_xdk.cpp opens it: layout and dictionary follow the
+ * interface language; Russian shows ЙЦУКЕН with mixed text in Compose. */
+static int kb_send_utf8(const char*,unsigned){return 0;}
+static void kb_send_vk(short,char,char){}
+static bool input_smart_keyboard_snapshot(struct sk_remote_session *out,unsigned *revision){
+    static struct sk_remote_session s;static int opened=-1;
+    if((desktop_snapshot&3)!=DESK_KEYBOARD)return false;
+    if(opened!=language){struct sk_remote_ops ops={kb_send_utf8,kb_send_vk,NULL};memset(&s,0,sizeof(s));
+        sk_remote_open(&s,SK_TARGET_REMOTE_DESKTOP,language,&ops);sk_remote_apply_prefs(&s,1,1);
+        sk_insert_utf8(&s.sk,language==7?"\xd0\x9f\xd1\x80\xd0\xb8\xd0\xb2\xd0\xb5\xd1\x82, Xbox 360! \xd0\x81\xd0\xb6":"Xbox 360");
+        s.sk.row=2;s.sk.col=language==7?9:4;opened=language;}
+    *out=s;if(revision)*revision=s.revision+(unsigned)language*1000u;return true;
 }
 static int ui_stream_menu_style(){return style;}
 static void plat_log(const char*){}
@@ -108,7 +118,7 @@ int main(int argc,char **argv){
     desktop_snapshot=DESK_MORE|(6<<2);
     gfx_stream_menu_draw(&d,1,1,0,1000,false);write_panel((stem+"-more.png").c_str(),2);
     desktop_snapshot=DESK_KEYBOARD|(0<<2)|(1<<8);
-    gfx_stream_menu_draw(&d,1,1,0,1000,false);write_panel((stem+"-keyboard.png").c_str(),2);
+    gfx_stream_menu_draw(&d,1,1,0,1000,false);write_panel((stem+"-keyboard.png").c_str(),3);
     desktop_snapshot=0;
     double total_ms=0,peak_ms=0;
     for(int i=0;i<100;i++){

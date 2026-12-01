@@ -1,7 +1,7 @@
 {
   "product": "moonx360",
-  "version": "0.2.6",
-  "build_id": 100,
+  "version": "0.2.7",
+  "build_id": 101,
   "launcher_version": 1,
   "min_launcher_version": 1,
   "channel": "stable"

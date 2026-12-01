@@ -12,6 +12,8 @@ void font_set_sink(canvas_t *canvas,font_glyph_sink sink);
 /* Sizes are pixel heights (ascent - descent). Text is UTF-8. */
 int font_text_width(int face, float px, const char *text);
 float font_ascent(int face, float px);
+/* True when the face has its own glyph for the code point (no '?' fallback). */
+bool font_has_glyph(int face, uint32_t cp);
 
 /* Draws text with its baseline at y. Returns the pen x after the text. */
 int font_draw(canvas_t *c, int face, float px, int x, int y, uint32_t argb, const char *text);

@@ -17,7 +17,7 @@ static app_list_cache app_cache;
 #define MAX_APPS 64
 struct gs_app {int id;char name[64],uuid[80];};
 static void reconcile_app_ids(gs_app*,int){}
-static volatile int task_cancel;static bool task_was_cancelled,server_ok;static void task_state(int){}
+static volatile int task_cancel;static bool task_was_cancelled,task_timed_out,server_ok;static void task_state(int){}
 static gs_app apps[MAX_APPS];
 static uint32_t *app_art[MAX_APPS],art_generation[MAX_APPS];
 static int app_count;
@@ -61,6 +61,7 @@ static void plat_thread_join(plat_thread *t){t->worker.join();delete t;}
 static void plat_log(const char*){}
 static void cl_log(const char*,...){}
 static bool metadata_fail;
+static gs_error_code gs_error_kind(){return GS_ERROR_PROTOCOL;}
 static int gs_applist(gs_server*,gs_app *out,int capacity){
  assert(capacity==MAX_APPS);if(metadata_fail)return -1;
  out[0].id=40;strcpy(out[0].name,"New title");out[1].id=5;strcpy(out[1].name,"Other");return 2;

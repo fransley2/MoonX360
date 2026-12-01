@@ -65,6 +65,7 @@ static std::deque<int> buttons,rapid;
 static std::vector<int> choices;
 static std::vector<std::string> events,labels;
 static std::vector<bool> focus;
+static const char *ui_translate(const char *s){return s;}
 static int plat_atomic_load(volatile int *p){return *p;}
 static void plat_atomic_store(volatile int *p,int n){*p=n;}
 static uint32_t plat_now_ms(){return tick;}
@@ -128,6 +129,7 @@ static void header(const char*){} static void tabs(){} static void cv_unclip(voi
 static void cv_fill(void*,int,int,int,int,int){}
 static void card(int,int,int,int,int,bool selected){focus.push_back(selected);}
 static void text(int,int,int,int,int,const char *s){labels.push_back(s);}
+static void text_fit(int,int,int,int,int,int,const char *s){labels.push_back(s);}
 static void wrapped(int,int,int,int,int,int,int,const char *s){labels.push_back(s);}
 static void footer(const hint *h,int n,const char*){assert(n==2);assert(!strcmp(h[0].key,"A") && !strcmp(h[1].key,"B") && !strcmp(h[1].label,"Cancel"));}
 /* UI */
@@ -203,8 +205,10 @@ int main(){
  reset();termination_fail=true;buttons={RIGHT_FLAG,A_FLAG};assert(!select_app());assert(lists==1 && switches==1 && !launches && errors==1 && server.current_game==7);
  reset();removed=true;buttons={RIGHT_FLAG,A_FLAG};assert(!select_app());assert(lists==2 && switches==1 && !launches && errors==1);
  reset();identity_change=true;buttons={RIGHT_FLAG,A_FLAG};assert(!select_app());assert(!launches && errors==1);
- reset();server.current_game=42;assert(select_app());assert(choices.empty() && lists==1 && !switches);
- reset();server.current_game=0;assert(select_app());assert(choices.empty() && lists==1 && !switches);
+ reset();server.current_game=42;assert(select_app());assert(choices.empty() && !lists && !switches && refreshes==1);
+ reset();server.current_game=0;assert(select_app());assert(choices.empty() && !lists && !switches && refreshes==1);
+ reset();aurora_direct_active=true;server.current_game=0;assert(select_app());assert(lists==1 && !switches && refreshes==1);
+ reset();aurora_direct_active=true;server.current_game=0;missing=true;assert(!select_app());assert(lists==1 && !launches);
  puts("PASS: actual switch UI text/default focus, A/B cancel, directional confirm, post-pair busy confirmation/switch, pairing failure/cancel/revalidation gates, Aurora no pairing, captured PC/previous/target, offline normal recovery/Aurora chooser handoff, stale/termination/identity gates, shared Aurora route, rapid A drained by actual task loop; callbacks tested separately.");
 }
 '''

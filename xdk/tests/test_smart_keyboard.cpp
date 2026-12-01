@@ -5,6 +5,7 @@
 #include <string>
 #include <string.h>
 #include <vector>
+#include "../src/config.h"
 #include "../src/ui/ui.h"
 #include "../src/ui/draw.h"
 #include "../src/ui/smart_keyboard.h"
@@ -207,9 +208,9 @@ int main(void)
 
     /* 10. Remote Desktop Mode integration (Compose, Direct, UTF-8 fallback, Chords, Layouts, Cancel) */
     struct sk_remote_session rs = {};
-    struct sk_remote_ops ops = {mock_send_utf8, mock_send_vk};
+    struct sk_remote_ops ops = {mock_send_utf8, mock_send_vk, NULL};
     remote_utf8_log.clear(); remote_vk_log.clear(); fail_utf8_mock = false;
-    sk_remote_open(&rs, SK_TARGET_REMOTE_DESKTOP, SK_LANG_PT_BR, &ops);
+    sk_remote_open(&rs, SK_TARGET_REMOTE_DESKTOP, CONFIG_LANGUAGE_PT_BR, &ops);
     assert(rs.active && rs.layout == SK_LAYOUT_COMPACT && rs.send_mode == SK_SEND_COMPOSE);
     struct sk_pad neutral_p = {};
     assert(sk_remote_step(&rs, &neutral_p, t)); /* clears opening neutral latch */
@@ -221,7 +222,7 @@ int main(void)
     assert(remote_utf8_log[0] == "configura\xc3\xa7\xc3\xa3o ");
 
     /* L3 layout cycle & persistence across reopen */
-    sk_remote_open(&rs, SK_TARGET_REMOTE_DESKTOP, SK_LANG_EN, &ops);
+    sk_remote_open(&rs, SK_TARGET_REMOTE_DESKTOP, CONFIG_LANGUAGE_ENGLISH, &ops);
     sk_remote_step(&rs, &neutral_p, t + 32);
     struct sk_pad l3 = {}; l3.ls_click = true;
     sk_remote_step(&rs, &l3, t + 48);
@@ -238,7 +239,7 @@ int main(void)
     assert(!sk_remote_step(&rs, &cancel_pad, t + 96));
     assert(!rs.active && remote_utf8_log.size() == sent_before);
     /* Reopen remembers last layout (SK_LAYOUT_FLOATING_TOP) */
-    sk_remote_open(&rs, SK_TARGET_REMOTE_DESKTOP, SK_LANG_EN, &ops);
+    sk_remote_open(&rs, SK_TARGET_REMOTE_DESKTOP, CONFIG_LANGUAGE_ENGLISH, &ops);
     assert(rs.layout == SK_LAYOUT_FLOATING_TOP);
 
     /* Direct Typing + UTF-8 rejection fallback to ASCII VK */
@@ -255,7 +256,7 @@ int main(void)
     /* 11. Windows key tap/combos, Ctrl/Alt chords, Back Direct<->Compose toggle, Direct Enter/Esc/X, and Compact/Full prefs */
     fail_utf8_mock = false;
     struct sk_remote_session rs2 = {};
-    sk_remote_open(&rs2, SK_TARGET_REMOTE_DESKTOP, SK_LANG_EN, &ops);
+    sk_remote_open(&rs2, SK_TARGET_REMOTE_DESKTOP, CONFIG_LANGUAGE_ENGLISH, &ops);
     sk_remote_apply_prefs(&rs2, 0, 0); /* Full PC + Direct */
     assert(rs2.layout == SK_LAYOUT_FULL && rs2.sk.full_pc && rs2.send_mode == SK_SEND_DIRECT);
     assert(sk_remote_step(&rs2, &neutral_p, t));
@@ -322,7 +323,7 @@ int main(void)
 
     /* Compact 3x10 preference opens directly in Compact 3x10 + Direct and switches to Full via L3 */
     struct sk_remote_session rs3 = {};
-    sk_remote_open(&rs3, SK_TARGET_REMOTE_DESKTOP, SK_LANG_PT_BR, &ops);
+    sk_remote_open(&rs3, SK_TARGET_REMOTE_DESKTOP, CONFIG_LANGUAGE_PT_BR, &ops);
     sk_remote_apply_prefs(&rs3, 1, 0);
     assert(rs3.layout == SK_LAYOUT_COMPACT && !rs3.sk.full_pc && rs3.send_mode == SK_SEND_DIRECT);
     sk_remote_step(&rs3, &neutral_p, t + 432);
@@ -339,6 +340,200 @@ int main(void)
     assert(sk_step(&resolution,&confirm,t+500)==SK_RESULT_ACTIVE && resolution.error[0]);
     sk_init(&resolution,SK_MODE_RESOLUTION,SK_LANG_EN,"Resolution",NULL,"2560x240",12,NULL);
     assert(sk_step(&resolution,&confirm,t+516)==SK_RESULT_ACCEPTED);
+
+    /* 12. Russian ЙЦУКЕН: layout from the interface language, separate from
+     * the dictionary; 33 letters in both cases; RT keeps the text; staggered
+     * focus; Latin-first fields; chords on the Latin key; no suggestions. */
+    {
+        struct sk_state ru;
+        sk_init(&ru, SK_MODE_TEXT, SK_LANG_EN, "Text", NULL, "", 96, NULL);
+        sk_configure_language(&ru, CONFIG_LANGUAGE_RUSSIAN);
+        assert(ru.page == SK_PAGE_CYRILLIC && ru.cyrillic && ru.no_dictionary && !ru.predictions_enabled);
+        assert(!strcmp(ru.lang_tag, "RU"));
+        /* Compact: 12/11/10 keys, 33 distinct letters, upper case on Shift. */
+        std::vector<std::string> lo, hi;
+        for (int r = 0; r < 3; r++) {
+            for (int c = 0; c < sk_compact_row_cols(SK_PAGE_CYRILLIC, r); c++) {
+                lo.push_back(sk_compact_key_label(SK_PAGE_CYRILLIC, SK_SHIFT_OFF, r, c));
+                hi.push_back(sk_compact_key_label(SK_PAGE_CYRILLIC, SK_SHIFT_ONCE, r, c));
+            }
+            assert(!sk_compact_key_label(SK_PAGE_CYRILLIC, SK_SHIFT_OFF, r, sk_compact_row_cols(SK_PAGE_CYRILLIC, r))[0]);
+        }
+        assert(lo.size() == 33 && hi.size() == 33);
+        for (size_t i = 0; i < lo.size(); i++) for (size_t j = i + 1; j < lo.size(); j++) assert(lo[i] != lo[j] && hi[i] != hi[j]);
+        const char *must[] = {"\xd1\x91", "\xd0\x81", "\xd1\x8a", "\xd0\xaa", "\xd1\x8c", "\xd0\xac"}; /* ё Ё ъ Ъ ь Ь */
+        for (const char *m : must) {
+            bool found = false;
+            for (size_t i = 0; i < lo.size(); i++) found = found || lo[i] == m || hi[i] == m;
+            assert(found);
+        }
+        /* ъ ends the top row, ё ends the bottom row: both at a row edge. */
+        assert(lo[11] == "\xd1\x8a" && lo[32] == "\xd1\x91" && lo[11 + 11 + 9 - 2] == "\xd1\x8c");
+        /* Full PC: same 15/14/13/13/10 geometry as QWERTY and the same 33 letters. */
+        std::vector<std::string> full;
+        for (int r = 0; r < SK_FULL_ROWS; r++) {
+            assert(sk_row_cols(SK_PAGE_CYRILLIC, r) == sk_row_cols(SK_PAGE_QWERTY, r));
+            for (int c = 0; c < sk_row_cols(SK_PAGE_CYRILLIC, r); c++) {
+                const struct sk_key_def *k = sk_get_key(SK_PAGE_CYRILLIC, r, c);
+                if (k->kind == SK_KEY_CHAR && (unsigned char)k->lo[0] >= 0xD0) full.push_back(k->lo);
+            }
+        }
+        assert(full.size() == 33);
+
+        /* Typing, cursor, delete, confirm and cancel with Cyrillic text. */
+        uint32_t tr = 5000;
+        struct sk_pad a = {}; a.a = true;
+        ru.row = 1; ru.col = 5; tap(&ru, a, tr);            /* р */
+        assert(!strcmp(ru.text, "\xd1\x80"));
+        ru.shift = SK_SHIFT_ONCE; ru.row = 1; ru.col = 4; tap(&ru, a, tr); /* П, Shift once */
+        assert(!strcmp(ru.text, "\xd1\x80\xd0\x9f") && ru.shift == SK_SHIFT_OFF);
+        sk_cursor_left(&ru); assert(ru.cursor == 2);         /* one Cyrillic letter = 2 bytes */
+        assert(sk_backspace(&ru) && !strcmp(ru.text, "\xd0\x9f") && ru.cursor == 0);
+        sk_cursor_right(&ru); assert(ru.cursor == 2);
+        assert(sk_insert_utf8(&ru, "\xd1\x91\xd0\xb6"));   /* ёж */
+        assert(!strcmp(ru.text, "\xd0\x9f\xd1\x91\xd0\xb6"));
+        /* RT cycles pages without touching the text: ЙЦУКЕН -> QWERTY -> 123 -> accents -> ЙЦУКЕН */
+        struct sk_pad rt = {}; rt.rt = true;
+        enum sk_page order[] = {SK_PAGE_QWERTY, SK_PAGE_SYMBOLS, SK_PAGE_ACCENTS, SK_PAGE_CYRILLIC};
+        ru.row = 0; ru.col = 11;
+        for (enum sk_page want : order) {
+            tap(&ru, rt, tr);
+            assert(ru.page == want && !strcmp(ru.text, "\xd0\x9f\xd1\x91\xd0\xb6"));
+            assert(ru.col < sk_compact_row_cols(ru.page, ru.row));
+        }
+        /* QWERTY reached from the Russian page types Latin. */
+        tap(&ru, rt, tr); assert(ru.page == SK_PAGE_QWERTY);
+        ru.row = 2; ru.col = 2; tap(&ru, a, tr);            /* c */
+        assert(!strcmp(ru.text, "\xd0\x9f\xd1\x91\xd0\xb6" "c"));
+        for (int i = 0; i < 3; i++) tap(&ru, rt, tr);
+        assert(ru.page == SK_PAGE_CYRILLIC);
+        /* Focus on staggered rows: Down from ъ (row 0, last) lands on э (row 1,
+         * last); Down again lands on ё (row 2, last); Up from ф reaches й. */
+        struct sk_pad down = {}; down.down = true;
+        struct sk_pad up = {}; up.up = true;
+        ru.row = 0; ru.col = 11; tap(&ru, down, tr);
+        assert(ru.row == 1 && ru.col == 10);
+        tap(&ru, down, tr); assert(ru.row == 2 && ru.col == 9);
+        ru.row = 1; ru.col = 0; tap(&ru, up, tr); assert(ru.row == 0 && ru.col == 0);
+        ru.row = 0; ru.col = 6; tap(&ru, down, tr); assert(ru.row == 1 && ru.col == 5);
+        /* Left/Right wrap inside the real row width. */
+        struct sk_pad right = {}; right.right = true;
+        ru.row = 2; ru.col = 9; tap(&ru, right, tr); assert(ru.col == 0);
+        /* Confirm keeps the text; cancel restores the original. */
+        struct sk_pad start = {}; start.start = true;
+        assert(sk_step(&ru, &start, tr) == SK_RESULT_ACCEPTED);
+        struct sk_state cancel;
+        sk_init(&cancel, SK_MODE_TEXT, SK_LANG_EN, "Text", NULL, "\xd0\xb4\xd0\xb0", 32, NULL);
+        sk_configure_language(&cancel, CONFIG_LANGUAGE_RUSSIAN);
+        assert(sk_insert_utf8(&cancel, "\xd0\xbd"));
+        struct sk_pad b = {}; b.b = true;
+        assert(sk_step(&cancel, &b, tr) == SK_RESULT_CANCELLED && !strcmp(cancel.text, "\xd0\xb4\xd0\xb0"));
+
+        /* Addresses, secrets and FATX names start on Latin; numeric fields stay numeric. */
+        struct sk_state f;
+        sk_init(&f, SK_MODE_URL, SK_LANG_EN, "URL", NULL, "", 64, NULL); sk_configure_language(&f, CONFIG_LANGUAGE_RUSSIAN);
+        assert(f.page == SK_PAGE_QWERTY && f.cyrillic);
+        sk_init(&f, SK_MODE_PASSWORD, SK_LANG_EN, "Wi-Fi", NULL, "", 64, NULL); sk_configure_language(&f, CONFIG_LANGUAGE_RUSSIAN);
+        assert(f.page == SK_PAGE_QWERTY);
+        sk_init(&f, SK_MODE_IP, SK_LANG_EN, "IP", NULL, "", 32, NULL); sk_configure_language(&f, CONFIG_LANGUAGE_RUSSIAN);
+        assert(f.page == SK_PAGE_NUMERIC);
+        sk_init(&f, SK_MODE_TEXT, SK_LANG_EN, "Folder", NULL, "", 64, NULL); f.latin_first = true; sk_configure_language(&f, CONFIG_LANGUAGE_RUSSIAN);
+        assert(f.page == SK_PAGE_QWERTY);
+        /* Other interface languages: Latin layout; FR/IT/DE/PL type without
+         * suggestions instead of borrowing another language's dictionary. */
+        sk_init(&f, SK_MODE_TEXT, SK_LANG_EN, "Text", NULL, "", 64, NULL); sk_configure_language(&f, CONFIG_LANGUAGE_GERMAN);
+        assert(f.page == SK_PAGE_QWERTY && !f.cyrillic && f.no_dictionary && !strcmp(f.lang_tag, "DE"));
+        assert(sk_insert_utf8(&f, "con") && f.suggestions.count == 0);
+        sk_init(&f, SK_MODE_TEXT, SK_LANG_EN, "Text", NULL, "", 64, NULL); sk_configure_language(&f, CONFIG_LANGUAGE_PT_BR);
+        assert(!f.no_dictionary && f.lang == SK_LANG_PT_BR);
+        assert(sk_insert_utf8(&f, "configu") && f.suggestions.count > 0);
+        /* Russian has no dictionary yet: no Latin suggestions under Cyrillic text. */
+        sk_init(&f, SK_MODE_TEXT, SK_LANG_EN, "Text", NULL, "", 64, NULL); sk_configure_language(&f, CONFIG_LANGUAGE_RUSSIAN);
+        assert(sk_insert_utf8(&f, "con") && f.suggestions.count == 0);
+
+        /* Local keyboard renders ЙЦУКЕН and the badge in 4:3 and 16:9 within bounds. */
+        static const int sizes[2][2] = {{640, 480}, {1280, 720}};
+        for (int s = 0; s < 2; s++) {
+            assert(ui_init_layout(sizes[s][0], sizes[s][1], s ? UI_LAYOUT_16_9 : UI_LAYOUT_4_3));
+            ui_draw_enable(true);
+            ui_set_language(CONFIG_LANGUAGE_RUSSIAN);
+            sk_init(&f, SK_MODE_TEXT, SK_LANG_EN, "Search library", NULL, "\xd0\x9f\xd1\x80\xd0\xb8\xd0\xb2\xd0\xb5\xd1\x82", 64, NULL);
+            sk_configure_language(&f, CONFIG_LANGUAGE_RUSSIAN);
+            f.row = 2; f.col = 9;
+            ui_draw_smart_keyboard(&f);
+            assert_screen_bounds();
+            ui_set_language(CONFIG_LANGUAGE_ENGLISH);
+        }
+    }
+
+    /* 13. Desktop keyboard with Cyrillic: UTF-8 text events, keys for
+     * arrows/Backspace/chords, all-or-nothing ASCII fallback, compose kept on
+     * failure and retried, queue acceptance counted apart from PC receipt. */
+    {
+        const char *mixed = "\xd0\x9f\xd1\x80\xd0\xb8\xd0\xb2\xd0\xb5\xd1\x82, Xbox 360! \xd0\x81\xd0\xb6"; /* Привет, Xbox 360! Ёж */
+        struct sk_remote_session rr = {};
+        struct sk_remote_ops ops_ru = {mock_send_utf8, mock_send_vk, NULL};
+        struct sk_pad n = {};
+        struct sk_pad start = {}; start.start = true;
+        uint32_t tr = 9000;
+        /* Compose: exact UTF-8 delivered once. */
+        remote_utf8_log.clear(); remote_vk_log.clear(); fail_utf8_mock = false;
+        sk_remote_open(&rr, SK_TARGET_REMOTE_DESKTOP, CONFIG_LANGUAGE_RUSSIAN, &ops_ru);
+        sk_remote_apply_prefs(&rr, 1, 1); /* Compact + Compose */
+        assert(rr.sk.page == SK_PAGE_CYRILLIC && rr.sk.suggestions.count == 0);
+        sk_remote_step(&rr, &n, tr);
+        assert(sk_insert_utf8(&rr.sk, mixed));
+        assert(!sk_remote_step(&rr, &start, tr += 16));
+        assert(remote_utf8_log.size() == 1 && remote_utf8_log[0] == mixed && rr.utf8_queued == 1);
+        assert(remote_vk_log.empty() && rr.pc_confirmed == 0); /* queued is not "received" */
+        /* Host rejects UTF-8: Cyrillic is not representable as US keys, so the
+         * fallback sends nothing, the composition stays and Start retries. */
+        remote_utf8_log.clear(); remote_vk_log.clear(); fail_utf8_mock = true;
+        sk_remote_open(&rr, SK_TARGET_REMOTE_DESKTOP, CONFIG_LANGUAGE_RUSSIAN, &ops_ru);
+        sk_remote_step(&rr, &n, tr += 16);
+        assert(sk_insert_utf8(&rr.sk, mixed));
+        assert(sk_remote_step(&rr, &start, tr += 16));
+        assert(rr.active && rr.send_failed && !strcmp(rr.sk.text, mixed));
+        assert(remote_vk_log.empty() && remote_utf8_log.empty() && rr.ascii_refused == 1);
+        sk_remote_step(&rr, &n, tr += 16);
+        fail_utf8_mock = false;
+        assert(!sk_remote_step(&rr, &start, tr += 16));
+        assert(!rr.active && !rr.send_failed && remote_utf8_log.size() == 1 && remote_utf8_log[0] == mixed);
+        /* A fully ASCII text may still use the key fallback, all at once. */
+        fail_utf8_mock = true; remote_vk_log.clear();
+        assert(sk_remote_send_text(&rr, "Xbox 360") && rr.ascii_queued == 1 && !remote_vk_log.empty());
+        assert_no_stuck_keys();
+        remote_vk_log.clear();
+        assert(!sk_remote_send_text(&rr, "Xbox \xd0\x81") && remote_vk_log.empty()); /* mixed: nothing sent */
+        fail_utf8_mock = false;
+        /* Direct: each Cyrillic letter goes out as UTF-8; Backspace and arrows as keys. */
+        remote_utf8_log.clear(); remote_vk_log.clear();
+        sk_remote_open(&rr, SK_TARGET_REMOTE_DESKTOP, CONFIG_LANGUAGE_RUSSIAN, &ops_ru);
+        sk_remote_apply_prefs(&rr, 0, 0); /* Full PC + Direct */
+        assert(rr.sk.page == SK_PAGE_CYRILLIC && rr.sk.full_pc);
+        sk_remote_step(&rr, &n, tr += 16);
+        struct sk_pad a = {}; a.a = true;
+        rr.sk.row = 0; rr.sk.col = 1;                                    /* ё */
+        sk_remote_step(&rr, &a, tr += 16); sk_remote_step(&rr, &n, tr += 16);
+        rr.sk.row = 2; rr.sk.col = 6;                                    /* р (QWERTY h position) */
+        sk_remote_step(&rr, &a, tr += 16); sk_remote_step(&rr, &n, tr += 16);
+        assert(remote_utf8_log.size() == 2 && remote_utf8_log[0] == "\xd1\x91" && remote_utf8_log[1] == "\xd1\x80");
+        struct sk_pad x = {}; x.x = true;
+        sk_remote_step(&rr, &x, tr += 16); sk_remote_step(&rr, &n, tr += 16);
+        assert(remote_vk_log.size() == 2 && remote_vk_log[0].vk == SK_VK_BACK);
+        rr.sk.row = 4; rr.sk.col = 6;                                    /* Left arrow */
+        sk_remote_step(&rr, &a, tr += 16); sk_remote_step(&rr, &n, tr += 16);
+        assert(remote_vk_log.size() == 4 && remote_vk_log[2].vk == SK_VK_LEFT);
+        /* Ctrl + С (Cyrillic) is Ctrl+C on the Latin key at the same position. */
+        remote_vk_log.clear();
+        rr.sk.row = 4; rr.sk.col = 0; sk_remote_step(&rr, &a, tr += 16); sk_remote_step(&rr, &n, tr += 16);
+        rr.sk.row = 3; rr.sk.col = 3; sk_remote_step(&rr, &a, tr += 16); sk_remote_step(&rr, &n, tr += 16);
+        assert(remote_vk_log.size() == 4 && remote_vk_log[1].vk == 'C' && (remote_vk_log[1].mods & SK_MOD_CTRL));
+        assert(remote_utf8_log.size() == 2); /* the chord typed no text */
+        assert_no_stuck_keys();
+        sk_remote_close(&rr);
+    }
+    printf("PASS: Russian ЙЦУКЕН (33 letters, staggered focus, RT keeps text, Latin-first fields, chords), Cyrillic Desktop UTF-8/fallback/retry. ");
     printf("PASS: Smart Keyboard all 7 modes, PT-BR/EN/ES autocomplete, UTF-8, held-X repeat, Dual-Stick, 16:9 & 4:3 CRT bounds, and Remote Desktop Mode (Compose/Direct/Chords/Fallback/Layouts).\n");
     printf("BENCH: sizeof(sk_state)=%zu B | static_dicts=%zu B | lookup_avg=%.2f us | phrase_keystrokes=7 + 3 suggestions (vs ~210 legacy moves)\n",
            sizeof(struct sk_state), sk_dict_memory_bytes(), lookup_us);

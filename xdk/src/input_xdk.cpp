@@ -1,4 +1,5 @@
 #include <stdlib.h>
+#include <stdio.h>
 /*
  * Controllers through XInput: wired and wireless pads, up to four.
  * Disconnected ports are re-probed at most every 100 ms (polling empty XInput
@@ -116,8 +117,13 @@ void input_configure(int quit_combo, int deadzone)
 }
 #define REPROBE_DISCONNECTED_MS 100
 
-static int menu_prev;
+/* Starts "all held": a button already down when the menu first polls (e.g.
+ * held through launch) must be released before it can activate anything. */
+static int menu_prev = ~0;
 static volatile LONG stream_active,quit_requested,close_app_requested,rumble_enabled,rumble_generation,rumble_connected_mask;
+/* XInputSetState results other than success and "not connected", per session: evidence for a retry policy
+ * (Moonlight360 v0.5.1 retries three times); none is retried here. */
+static volatile LONG rumble_refused,rumble_refused_stop;
 static HANDLE stream_thread;
 static DWORD next_probe_ms[MAX_PADS];
 static bool physical_connected[MAX_PADS];
@@ -215,6 +221,7 @@ int input_menu_pressed(void)
         ui_present(); /* Restore a static menu after the Guide's black backdrop. */
     }
 
+    startup_cadence_note(CADENCE_MENU_POLL);
     static int stick_dir_latch = 0;
     input_poll(pads);
     int best_lx = 0, best_ly = 0;
@@ -257,10 +264,24 @@ int input_menu_pressed(void)
     }
 
     menu_prev = now;
+    if(pressed) {
+        plat_milestone(MS_FIRST_INPUT);
+        /* Activation keys are rare; logging them lets every pairing or
+         * launch request be traced back to a real button press. */
+        if(pressed&(A_FLAG|X_FLAG|Y_FLAG|PLAY_FLAG)) {
+            char line[80];snprintf(line,sizeof(line),"[INPUT] activate mask=0x%x raw=0x%x\n",(unsigned)pressed,(unsigned)now);plat_log(line);
+        }
+    }
     if(pressed&B_FLAG)audio_menu_play(2);
     else if(pressed&(A_FLAG|X_FLAG|Y_FLAG|PLAY_FLAG))audio_menu_play(1);
     else if(pressed&repeatable)audio_menu_play(0);
     return pressed;
+}
+
+static volatile LONG last_gamepad_submission;
+bool input_gamepad_submission_seen(void)
+{
+    return InterlockedCompareExchange(&last_gamepad_submission,0,0)!=0;
 }
 
 static DWORD WINAPI input_stream_main(LPVOID arg)
@@ -388,18 +409,23 @@ static DWORD WINAPI input_stream_main(LPVOID arg)
         if(overlay)for(int i=0;i<MAX_PADS;i++)if((pads[i].buttons&overlay_combo)==overlay_combo){remote.suppress[i]=true;bool present=pads[i].present;memset(pads+i,0,sizeof(pads[i]));pads[i].present=present;}
         if(desktop.enabled && !local && !guide){
             if(desktop.view==DESK_KEYBOARD && !remote_kb_was_view) {
-                int ul=ui_get_language();
-                int kl=ul==CONFIG_LANGUAGE_PT_BR?SK_LANG_PT_BR:ul==CONFIG_LANGUAGE_SPANISH?SK_LANG_ES:SK_LANG_EN;
-                struct sk_remote_ops ops={remote_kb_send_utf8,remote_kb_send_vk};
+                /* The effective interface language picks the first layout and
+                 * the dictionary; ЙЦУКЕН <-> QWERTY stays one RT press away. */
+                struct sk_remote_ops ops={remote_kb_send_utf8,remote_kb_send_vk,NULL};
                 if(!kb_session_init) {
                     sk_remote_apply_prefs(&remote_kb,desktop_settings.kb_style,desktop_settings.kb_mode);
                     kb_session_init=true;
                 }
-                sk_remote_open(&remote_kb,SK_TARGET_REMOTE_DESKTOP,kl,&ops);
+                sk_remote_open(&remote_kb,SK_TARGET_REMOTE_DESKTOP,ui_get_language(),&ops);
                 remote_kb_publish(&remote_kb);
             } else if(desktop.view!=DESK_KEYBOARD && remote_kb_was_view) {
                 sk_remote_close(&remote_kb);
                 remote_kb_publish(&remote_kb);
+                /* Queue acceptance only: GameStream does not acknowledge text events. */
+                char kb_line[160];snprintf(kb_line,sizeof(kb_line),
+                    "[KB] text utf8_queued=%u utf8_rejected=%u ascii_queued=%u ascii_refused=%u pc_confirmed=unavailable\n",
+                    remote_kb.utf8_queued,remote_kb.utf8_rejected,remote_kb.ascii_queued,remote_kb.ascii_refused);
+                plat_log(kb_line);
             }
             remote_kb_was_view=(desktop.view==DESK_KEYBOARD);
             if(desktop.owner>=0){
@@ -477,6 +503,7 @@ static DWORD WINAPI input_stream_main(LPVOID arg)
     InterlockedExchange(&desktop_snapshot,0);
     InterlockedExchange(&mouse_mode,0);
     InterlockedExchange(&quick_snapshot,InterlockedCompareExchange(&quit_requested,0,0)?QUICK_STOPPING:0);
+    InterlockedExchange(&last_gamepad_submission,session.gamepad_submission_seen?1:0);
     input_session_release(&session);
     return 0;
 }
@@ -509,6 +536,8 @@ void input_stream_start(void)
     InterlockedIncrement(&rumble_generation);
     InterlockedExchange(&rumble_connected_mask,0);
     InterlockedExchange(&rumble_enabled,1);
+    InterlockedExchange(&rumble_refused,0);
+    InterlockedExchange(&rumble_refused_stop,0);
     stream_thread = CreateThread(NULL, 64 * 1024, input_stream_main, NULL, CREATE_SUSPENDED, NULL);
     if (stream_thread) {
 #if LOW_LATENCY_INPUT
@@ -539,6 +568,12 @@ void input_stream_stop(void)
     }
     for (i = 0; i < MAX_PADS; i++)
         input_rumble((unsigned short)i, 0, 0);
+    if (InterlockedCompareExchange(&rumble_refused,0,0)) {
+        char line[96];
+        snprintf(line,sizeof(line),"[INPUT] rumble refused=%ld (stops refused=%ld)\n",
+                 InterlockedCompareExchange(&rumble_refused,0,0),InterlockedCompareExchange(&rumble_refused_stop,0,0));
+        plat_log(line);
+    }
     /* Swallow buttons still held from the quit combo. */
     menu_prev = ~0;
 }
@@ -562,6 +597,10 @@ void input_rumble(unsigned short controller, unsigned short low, unsigned short 
         !(InterlockedCompareExchange(&rumble_connected_mask,0,0)&(1<<controller))||gfx_system_ui_active()))return;
     DWORD result=XInputSetState(controller,&v);
     if(result==ERROR_DEVICE_NOT_CONNECTED)return; /* normal hot-unplug, never terminate transport */
+    if(result!=ERROR_SUCCESS) {
+        InterlockedIncrement(&rumble_refused);
+        if(!low && !high)InterlockedIncrement(&rumble_refused_stop);
+    }
     /* A callback may have passed the gate immediately before stop/Guide open. */
     if((low||high) && (generation!=InterlockedCompareExchange(&rumble_generation,0,0)||
         !InterlockedCompareExchange(&rumble_enabled,0,0)||gfx_system_ui_active())) {

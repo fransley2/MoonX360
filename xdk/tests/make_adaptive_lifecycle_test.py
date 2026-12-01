@@ -18,6 +18,7 @@ once='static bool stream_once(int app_id,const char *app_title) {\n'+r"""
 """+once
 fixture=r"""
 #include <assert.h>
+static void hub_background_release(void){}
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,6 +33,9 @@ static config cfg;static game_bindings game_bindings;static const char *host_key
 static bool aurora_direct_active;static moonx_launch_data aurora_direct_data;
 static unsigned adaptive_reconnects;
 static unsigned video_reconnects;
+static int termination_error;
+static void connection_note(const char*,const char*){}
+static bool require_identity(){return true;}
 static int connection_poor,scenario,sessions,stops,reports,recommendations;
 static int heights[4],bitrates[4];static uint32_t durations[4];
 static uint32_t tick,session_start;static bool connection_terminated,ui_suspended,stream_return_home,live;

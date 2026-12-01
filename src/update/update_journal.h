@@ -106,8 +106,10 @@ bool update_journal_request_manual_rollback(const char *root_dir, const char *pu
 bool update_journal_has_previous(const char *root_dir);
 
 /* Extracts and verifies the embedded moonx360.xex payload into updates\runtime\moonx360.xex
- * on first boot, when runtime is missing/invalid, when embedded build is newer than installed,
- * or when force_recover is true. Never overwrites a newer installed/trial/staged build. */
+ * on first boot, when runtime is missing/invalid, when the installed active_build is older
+ * than the embedded build, when both share a build ID but the runtime's SHA-256 differs from
+ * the embedded payload, or when force_recover is true. Decides from the journal as installed
+ * (highest_build is not raised first). Never overwrites a newer installed/trial/staged build. */
 bool update_journal_ensure_embedded_runtime(const char *root_dir, const char *pub_hex,
                                             const struct update_embedded_payload *emb,
                                             bool force_recover,

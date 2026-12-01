@@ -24,17 +24,22 @@ int main()
     for(int size=0;size<2;size++) {
         int w=size?1280:640,h=size?720:480;assert(ui_init(w,h));ui_draw_enable(true);ui_set_motion(false);ui_set_language(2);
         if(size==0) {
-            const uint32_t times[]={100,140,280,60};
-            const unsigned minimum[]={64,65,255,255},maximum[]={64,254,255,255};
+            const uint32_t times[]={100,140,750,60};
+            const unsigned minimum[]={0,1,255,255},maximum[]={0,254,255,255};
             for(int i=0;i<4;i++) {
-                ui_set_motion(i<3);ui_draw_splash("Connecting to the network...",times[i]);
+                ui_set_motion(i<3);
+                if(i==2) {
+                    // Normal frame cadence advances the splash; a long boot gap pauses it.
+                    for(uint32_t t=200;t<times[i];t+=80)ui_draw_splash("Connecting to the network...",t);
+                }
+                ui_draw_splash("Connecting to the network...",times[i]);
                 int count;const ui_draw_command *commands=ui_draw_commands(&count);
                 bool logo=false;
                 for(int j=0;j<count;j++)if(commands[j].kind==UI_IMAGE && commands[j].iw==128 && commands[j].ih==128) {
                     unsigned alpha=commands[j].color>>24;
                     assert(alpha>=minimum[i] && alpha<=maximum[i]);logo=true;
                 }
-                assert(logo);
+                assert(logo==(maximum[i]!=0));
             }
         }
         int aw,ah;ui_art_size(&aw,&ah);std::vector<uint32_t> art[6];
@@ -83,7 +88,7 @@ int main()
             {"Bedroom TV","1280x720 | 60 FPS | 12 Mbps","Next connection"},
             {"Wi-Fi","1280x720 | 60 FPS | 10 Mbps","Next connection"},
             {"Save current as new profile","Save","Save all streaming parameters"}};
-        ui_draw_profiles(profiles,8,5,5);snprintf(path,sizeof(path),"profiles-%d.ppm",w);save(path);
+        ui_draw_profiles(profiles,8,5,5,-1);snprintf(path,sizeof(path),"profiles-%d.ppm",w);save(path);
         ui_draw_confirm("Delete profile?","\"Bedroom TV\" will be permanently deleted.","Delete");snprintf(path,sizeof(path),"profile-delete-%d.ppm",w);save(path);
         ui_draw_library(&host,games,24,0,"All Apps");
         int n;const ui_draw_command *c=ui_draw_commands(&n);int covers=0,partial=0;

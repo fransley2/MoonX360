@@ -22,4 +22,12 @@ struct client_identity {
     char *cert_pem;     /* NUL-terminated */
 };
 
-bool crypto_load_identity(struct client_identity *id, void (*status)(const char *msg));
+enum crypto_identity_result {
+    CRYPTO_IDENTITY_FAILED,
+    CRYPTO_IDENTITY_MISSING,
+    CRYPTO_IDENTITY_LOADED,
+    CRYPTO_IDENTITY_GENERATED
+};
+
+enum crypto_identity_result crypto_load_identity(struct client_identity *id, bool allow_generation);
+void crypto_free_identity(struct client_identity *id);

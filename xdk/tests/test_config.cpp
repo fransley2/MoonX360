@@ -372,20 +372,77 @@ int main(void)
     c.language=1;c.adaptive_quality=1;c.decode_workers=3;c.display_mode=2;c.thread_layout=0;
     c.left_min=8;c.left_max=93;c.right_min=14;c.right_max=88;
     assert(config_save(&c));config_load(&loaded);assert(!memcmp(&c,&loaded,sizeof(c)));
+    /* Interface language: preference round trip, Auto included. */
     for(int language=0;language<CONFIG_LANGUAGE_COUNT;language++) {
         c.language=language;assert(config_save(&c));config_load(&loaded);
         assert(loaded.language==language && !memcmp(&c,&loaded,sizeof(c)));
     }
+    c.language=CONFIG_LANGUAGE_AUTO;assert(config_save(&c));assert(strstr(ini.c_str(),"\nlanguage=100\n"));
+    config_load(&loaded);assert(loaded.language==CONFIG_LANGUAGE_AUTO && !memcmp(&c,&loaded,sizeof(c)));
+    /* Saving Auto never stores the detected language; a second load agrees. */
+    config_load(&c);assert(c.language==CONFIG_LANGUAGE_AUTO);assert(config_save(&c));config_load(&loaded);assert(loaded.language==CONFIG_LANGUAGE_AUTO);
+    /* Legacy values keep their meaning, explicit English included. */
+    ini="language=0\n";config_load(&c);assert(c.language==CONFIG_LANGUAGE_ENGLISH);
     ini="language=1\n";config_load(&c);assert(c.language==CONFIG_LANGUAGE_SPANISH);
     ini="language=2\n";config_load(&c);assert(c.language==CONFIG_LANGUAGE_PT_BR);
+    ini="language=3\n";config_load(&c);assert(c.language==CONFIG_LANGUAGE_FRENCH);
+    ini="language=7\n";config_load(&c);assert(c.language==CONFIG_LANGUAGE_RUSSIAN);
+    ini="language=100\n";config_load(&c);assert(c.language==CONFIG_LANGUAGE_AUTO);
+    /* Unreadable values keep the old English fallback. */
     ini="language=-1\n";config_load(&c);assert(c.language==CONFIG_LANGUAGE_ENGLISH);
-    ini="language=3\n";config_load(&c);assert(c.language==CONFIG_LANGUAGE_ENGLISH);
+    ini="language=8\n";config_load(&c);assert(c.language==CONFIG_LANGUAGE_ENGLISH);
+    ini="language=99\n";config_load(&c);assert(c.language==CONFIG_LANGUAGE_ENGLISH);
+    /* A config file without the key (fresh or older format) is Auto. */
+    ini="width=1280\nheight=720\n";config_load(&c);assert(c.language==CONFIG_LANGUAGE_AUTO);
+    ini.clear();config_load(&c);assert(c.language==CONFIG_LANGUAGE_AUTO);
+    {
+        /* Every XC_LANGUAGE_* the catalogs cover, the rest, and no answer. */
+        static const struct {long xc;int want;} cases[]={
+            {UI_XC_LANGUAGE_ENGLISH,CONFIG_LANGUAGE_ENGLISH},{UI_XC_LANGUAGE_SPANISH,CONFIG_LANGUAGE_SPANISH},
+            {UI_XC_LANGUAGE_PORTUGUESE,CONFIG_LANGUAGE_PT_BR},{UI_XC_LANGUAGE_FRENCH,CONFIG_LANGUAGE_FRENCH},
+            {UI_XC_LANGUAGE_ITALIAN,CONFIG_LANGUAGE_ITALIAN},{UI_XC_LANGUAGE_GERMAN,CONFIG_LANGUAGE_GERMAN},
+            {UI_XC_LANGUAGE_POLISH,CONFIG_LANGUAGE_POLISH},{UI_XC_LANGUAGE_RUSSIAN,CONFIG_LANGUAGE_RUSSIAN},
+            {UI_XC_LANGUAGE_JAPANESE,CONFIG_LANGUAGE_ENGLISH},{UI_XC_LANGUAGE_KOREAN,CONFIG_LANGUAGE_ENGLISH},
+            {UI_XC_LANGUAGE_TCHINESE,CONFIG_LANGUAGE_ENGLISH},{UI_XC_LANGUAGE_SCHINESE,CONFIG_LANGUAGE_ENGLISH},
+            {UI_XC_LANGUAGE_SCHINESE_DEPRECATED,CONFIG_LANGUAGE_ENGLISH},{UI_XC_LANGUAGE_SWEDISH,CONFIG_LANGUAGE_ENGLISH},
+            {UI_XC_LANGUAGE_TURKISH,CONFIG_LANGUAGE_ENGLISH},{UI_XC_LANGUAGE_BNORWEGIAN,CONFIG_LANGUAGE_ENGLISH},
+            {UI_XC_LANGUAGE_DUTCH,CONFIG_LANGUAGE_ENGLISH},{0x12,CONFIG_LANGUAGE_ENGLISH},{0xFF,CONFIG_LANGUAGE_ENGLISH},
+            {-1,CONFIG_LANGUAGE_ENGLISH},{UI_XC_LANGUAGE_UNAVAILABLE,CONFIG_LANGUAGE_ENGLISH}};
+        for(unsigned i=0;i<sizeof(cases)/sizeof(cases[0]);i++) {
+            assert(ui_language_resolve(CONFIG_LANGUAGE_AUTO,cases[i].xc)==cases[i].want);
+            /* A manual choice wins over every console language. */
+            for(int manual=0;manual<CONFIG_LANGUAGE_COUNT;manual++)assert(ui_language_resolve(manual,cases[i].xc)==manual);
+        }
+        /* Settings cycle: Auto, then the eight catalogs, both directions. */
+        int p=CONFIG_LANGUAGE_AUTO,seen=0;
+        for(int i=0;i<9;i++){p=ui_language_cycle(p,1);seen|=1<<(p==CONFIG_LANGUAGE_AUTO?8:p);}
+        assert(p==CONFIG_LANGUAGE_AUTO && seen==0x1FF);
+        assert(ui_language_cycle(CONFIG_LANGUAGE_AUTO,-1)==CONFIG_LANGUAGE_RUSSIAN);
+        assert(ui_language_cycle(CONFIG_LANGUAGE_AUTO,1)==CONFIG_LANGUAGE_ENGLISH);
+        assert(ui_language_cycle(CONFIG_LANGUAGE_ENGLISH,-1)==CONFIG_LANGUAGE_AUTO);
+        assert(!strcmp(ui_language_native_name(CONFIG_LANGUAGE_GERMAN),"Deutsch"));
+        assert(!strcmp(ui_language_native_name(CONFIG_LANGUAGE_RUSSIAN),"\xD0\xA0\xD1\x83\xD1\x81\xD1\x81\xD0\xBA\xD0\xB8\xD0\xB9"));
+        /* Release notes exist only in EN, ES and PT-BR. */
+        assert(ui_language_release_notes(CONFIG_LANGUAGE_GERMAN)==CONFIG_LANGUAGE_ENGLISH);
+        assert(ui_language_release_notes(CONFIG_LANGUAGE_SPANISH)==CONFIG_LANGUAGE_SPANISH);
+        assert(ui_language_release_notes(CONFIG_LANGUAGE_PT_BR)==CONFIG_LANGUAGE_PT_BR);
+    }
     ini="stream_profile=1080_smooth\nwidth=1920\nheight=1080\nfps=60\nbitrate=20000\nfast_decode=0\nimage_quality=2\n";
     config_load(&c);assert(c.fps==60 && c.bitrate_kbps==20000 && !c.fast_decode && c.image_quality==2 && config_video_preset(&c)==0);
     config_apply_preset(&c,CONFIG_PROFILE_1080_SMOOTH);assert(c.fps==30 && c.bitrate_kbps==10000);
     assert(!strcmp(config_profile_key(CONFIG_PROFILE_1080_SMOOTH),"1080_smooth"));
     assert(!strcmp(config_preset_name(CONFIG_PROFILE_1080_SMOOTH),"1080p30 (Experimental)"));
     assert(config_save(&c));config_load(&loaded);assert(config_video_preset(&loaded)==CONFIG_PROFILE_1080_SMOOTH);
+    struct config lean=c;
+    lean.fast_decode=true;lean.decode_workers=3;lean.stream_codec=STREAM_CODEC_MPEG2;
+    lean.display_mode=2;
+    config_select_factory(&lean,CONFIG_PROFILE_H264_LEAN_1080);
+    assert(lean.width==1920 && lean.height==1080 && lean.fps==60 && lean.bitrate_kbps==30000);
+    assert(lean.stream_codec==STREAM_CODEC_H264 && !lean.fast_decode && !lean.gpu_post_deblock);
+    assert(lean.decode_workers==4 && lean.slice_count==0 && lean.vsync && lean.display_mode==2);
+    assert(!strcmp(config_profile_key(CONFIG_PROFILE_H264_LEAN_1080),"1080_h264_lean"));
+    assert(config_save(&lean));config_load(&loaded);
+    assert(config_video_preset(&loaded)==CONFIG_PROFILE_H264_LEAN_1080);
     ini="stream_profile=smooth\nwidth=1280\nheight=720\nfps=60\nbitrate=18000\n";config_load(&c);assert(c.bitrate_kbps==18000 && config_video_preset(&c)==0);
     config_apply_preset(&c,CONFIG_PROFILE_SMOOTH);assert(c.bitrate_kbps==6000 && c.fps==60);
     ini="stream_profile=smooth\nwidth=1280\nheight=720\nfps=60\nbitrate=10000\n";config_load(&c);assert(c.bitrate_kbps==10000 && config_video_preset(&c)==0);

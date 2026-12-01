@@ -1,0 +1,98 @@
+--- a/libavcodec/h264_cabac.c
++++ b/libavcodec/h264_cabac.c
+@@ -1555,6 +1555,46 @@ static av_always_inline int get_cabac_cbf_ctx( H264Context *h, int cat, int idx,
+     return base_ctx[cat] + ctx;
+ }
+ 
++#ifdef _XBOX
++/* Moonlight360 v0.5.0: a level's bins beyond 1 all use one context. With the
++ * state in memory each bin stored it and the next loaded it straight back;
++ * here it stays in a register through the run and is stored once. The
++ * arithmetic is get_cabac_inline()'s. */
++static av_always_inline int xbox_get_cabac_reg(CABACContext *c, int *state){
++    int s = *state;
++    int RangeLPS= ff_h264_lps_range[2*(c->range&0xC0) + s];
++    int bit, lps_mask;
++
++    c->range -= RangeLPS;
++    lps_mask= ((c->range<<(CABAC_BITS+1)) - c->low)>>31;
++
++    c->low -= (c->range<<(CABAC_BITS+1)) & lps_mask;
++    c->range += (RangeLPS - c->range) & lps_mask;
++
++    s^=lps_mask;
++    *state= (ff_h264_mlps_state+128)[s];
++    bit= s&1;
++
++    lps_mask= ff_h264_norm_shift[c->range];
++    c->range<<= lps_mask;
++    c->low  <<= lps_mask;
++    if(!(c->low & CABAC_MASK))
++        refill2(c);
++    return bit;
++}
++#define XBOX_GT1_RUN(ctx) do { \
++        int st_ = *(ctx); \
++        while (coeff_abs < 15 && xbox_get_cabac_reg(CC, &st_)) \
++            coeff_abs++; \
++        *(ctx) = (uint8_t)st_; \
++    } while (0)
++#else
++#define XBOX_GT1_RUN(ctx) do { \
++        while (coeff_abs < 15 && get_cabac(CC, ctx)) \
++            coeff_abs++; \
++    } while (0)
++#endif
++
+ static av_always_inline void
+ decode_cabac_residual_internal(H264Context *h, int16_t *block,
+                                int cat, int n, const uint8_t *scantable,
+@@ -1612,6 +1652,15 @@ decode_cabac_residual_internal(H264Context *h, int16_t *block,
+ #if !ARCH_X86
+ #define CABAC_ON_STACK
+ #endif
++/* Moonlight360 v0.5.0: get_cabac is compiled out of line on PowerPC, so cc
++ * had to live on the stack and every bin stored low/range and loaded them
++ * straight back (load-hit-store). Inlined in these loops, as x86's assembly
++ * does, cc stays in registers. Same arithmetic. */
++#if defined(_XBOX) && defined(CABAC_ON_STACK)
++#define CC_GET get_cabac_inline
++#else
++#define CC_GET get_cabac
++#endif
+ #ifdef CABAC_ON_STACK
+ #define CC &cc
+     CABACContext cc;
+@@ -1633,10 +1682,10 @@ decode_cabac_residual_internal(H264Context *h, int16_t *block,
+ #define DECODE_SIGNIFICANCE( coefs, sig_off, last_off ) \
+         for(last= 0; last < coefs; last++) { \
+             uint8_t *sig_ctx = significant_coeff_ctx_base + sig_off; \
+-            if( get_cabac( CC, sig_ctx )) { \
++            if( CC_GET( CC, sig_ctx )) { \
+                 uint8_t *last_ctx = last_coeff_ctx_base + last_off; \
+                 index[coeff_count++] = last; \
+-                if( get_cabac( CC, last_ctx ) ) { \
++                if( CC_GET( CC, last_ctx ) ) { \
+                     last= max_coeff; \
+                     break; \
+                 } \
+@@ -1690,7 +1739,7 @@ decode_cabac_residual_internal(H264Context *h, int16_t *block,
+  \
+         int j= scantable[index[--coeff_count]]; \
+  \
+-        if( get_cabac( CC, ctx ) == 0 ) { \
++        if( CC_GET( CC, ctx ) == 0 ) { \
+             node_ctx = coeff_abs_level_transition[0][node_ctx]; \
+             if( is_dc ) { \
+                 ((type*)block)[j] = get_cabac_bypass_sign( CC, -1); \
+@@ -1702,9 +1751,7 @@ decode_cabac_residual_internal(H264Context *h, int16_t *block,
+             ctx = coeff_abs_levelgt1_ctx[is_dc && chroma422][node_ctx] + abs_level_m1_ctx_base; \
+             node_ctx = coeff_abs_level_transition[1][node_ctx]; \
+ \
+-            while( coeff_abs < 15 && get_cabac( CC, ctx ) ) { \
+-                coeff_abs++; \
+-            } \
++            XBOX_GT1_RUN(ctx); \
+ \
+             if( coeff_abs >= 15 ) { \
+                 int j = 0; \

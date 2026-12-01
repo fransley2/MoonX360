@@ -14,14 +14,15 @@ prefix=once[:once.index('    /* A cached online')]+ '\nreturn true;\n}'
 begin=function('static void launch_selected_begin(')
 assert begin.count('launch_begin(cover_delay')==1 and begin.count('art_launch_begin(app_id)')==1 and begin.count('ui_launch_begin(&launch_app')==1
 assert once.index('launch_selected_begin(app_id,app_title)')<once.index('discovery_pause();')<once.index('refresh_server();')
-retry=once[once.index('    if(cj.ret!=0 && !launch_cancelled()'):once.index('    if(task_was_cancelled || task_timed_out)',once.index('    if(cj.ret!=0 && !launch_cancelled()'))]
+retry=once[once.index('    if(cj.ret!=0 && !task_was_cancelled && !task_timed_out && !launch_cancelled()'):once.index('    if(task_was_cancelled || task_timed_out)',once.index('    if(cj.ret!=0 && !task_was_cancelled && !task_timed_out && !launch_cancelled()'))]
 assert 'launch_begin(' not in retry and 'launch_end(' not in retry and 'launch_prepare(' not in retry
 assert 'ui_draw_launch' not in source
 stream=function('static void stream(int app_id,')
 assert stream.index('launch_selected_begin(app_id,selected_title)')<stream.index('prepare_selected_app(app_id)')
 assert 'offer_crt_display' not in stream and 'config_crt_display' not in stream
-environment=function('static void offer_stream_environment(')
+environment=function('static void log_stream_environment(')
 assert 'config_crt_profile' not in environment and 'message(' not in environment
+assert 'wait_button(' not in environment and 'config_select_factory(' not in environment
 
 fixture=r'''
 #define _XBOX 1
@@ -38,7 +39,13 @@ fixture=r'''
 #include "../src/launch_settings.h"
 #include "../src/launch_cover.h"
 #include "../src/ui/ui.h"
+#include "../src/ui/design_system.h"
 static config cfg;
+static bool require_identity(){return true;}
+static void update_service_set_streaming(bool){}
+static void plat_begin_video_prepare(){}
+static bool mpeg2_host_missing;
+void ui_toast_show(int,const char*,uint32_t,uint32_t){}
 static unsigned session_generation,task_generation,launch_validated_operation;
 static int launch_validated_app;static char launch_identity[96];
 static void cl_log(const char*,...){}
@@ -112,7 +119,7 @@ static moonx_launch_data aurora_direct_data;static struct game_bindings game_bin
 static unsigned adaptive_reconnects,video_reconnects;static bool preflight_reject;
 static int preflights,transports;
 static void history_text(char *out,size_t size,const char *text){snprintf(out,size,"%s",text);}
-static void offer_stream_environment(){}
+static void log_stream_environment(){}
 static bool prepare_selected_app(int){assert(active && presents);preflights++;refresh_server();return !preflight_reject;}
 static bool stream_session(int id,const char *name){transports++;assert(stream_once(id,name));launch_end();return false;}
 static bool input_close_app_requested(){return false;}

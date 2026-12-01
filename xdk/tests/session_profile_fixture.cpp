@@ -38,6 +38,7 @@ static void message(int,const char *title,const char *reason) {
     assert(strstr(reason,"unavailable") && strstr(reason,"ABI"));decoder_messages++;
 }
 static void cl_log(const char*,...) {decoder_logs++;}
+static bool require_identity(){return true;}
 /* ACTUAL_DECODER_PREFLIGHT */
 /* ACTUAL_SETUP */
 /* ACTUAL_SHADER */

@@ -161,8 +161,10 @@ static void test() {
 namespace input_test {
 #define MAX_PADS 4
 #define SEND_INTERVAL_MS 4
+#define XDK_INPUT_FAST_KB_SKIP 0
 struct pad {bool present;int buttons;unsigned char lt,rt;short lx,ly,rx,ry;};
-struct input_session {};
+struct input_session {bool gamepad_submission_seen;};
+static volatile LONG last_gamepad_submission;
 static volatile LONG stream_active,quit_requested,close_app_requested;
 static uint64_t stream_detected_us;
 struct input_shortcut { int unused; };
@@ -188,8 +190,8 @@ struct desktop_options {int kb_style,kb_mode;};
 struct desktop_input {desktop_options options;int owner,view;bool enabled,neutral,overlay_latch,mouse_latch;};
 static desktop_options desktop_settings;static bool desktop_initial;
 struct sk_pad {bool up,down,left,right,a,b,x,y,lb,rb,lt,rt,start,back,ls_click,rs_click;int lx,ly,rx,ry;};
-struct sk_remote_ops {int (*send_utf8)(const char*,unsigned);void (*send_vk)(short,char,char);};
-struct sk_remote_session {bool active;unsigned revision;};
+struct sk_remote_ops {int (*send_utf8)(const char*,unsigned);void (*send_vk)(short,char,char);unsigned (*confirmed)(void);};
+struct sk_remote_session {bool active;unsigned revision,utf8_queued,utf8_rejected,ascii_queued,ascii_refused;};
 static struct sk_remote_session remote_kb_shared;
 static int remote_kb_send_utf8(const char*,unsigned){return 0;}
 static void remote_kb_send_vk(short,char,char){}

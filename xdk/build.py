@@ -59,6 +59,9 @@ INPUT_HW_THREAD=os.environ.get('XDK_INPUT_HW_THREAD','5')
 if INPUT_HW_THREAD not in ('0','3','5'):raise SystemExit('XDK_INPUT_HW_THREAD must be 0, 3, or 5')
 ENABLE_AUTO_LIVE_TEST=os.environ.get('XDK_ENABLE_AUTO_LIVE_TEST','0')
 if ENABLE_AUTO_LIVE_TEST not in ('0','1'):raise SystemExit('XDK_ENABLE_AUTO_LIVE_TEST must be 0 or 1')
+H264_LEAN_REPLAY = os.environ.get('XDK_H264_LEAN_REPLAY', '0')
+if H264_LEAN_REPLAY not in ('0', '1') or (H264_LEAN_REPLAY == '1' and ENABLE_AUTO_LIVE_TEST != '1'):
+    raise SystemExit('XDK_H264_LEAN_REPLAY requires the isolated auto-test build')
 STAGE_PROFILE=os.environ.get('XDK_H264_STAGE_PROFILE','0')
 if STAGE_PROFILE not in ('0','1'):raise SystemExit('XDK_H264_STAGE_PROFILE must be 0 or 1')
 OPTIMIZED_YUV_COPY=os.environ.get('XDK_OPTIMIZED_YUV_COPY','0')
@@ -97,6 +100,8 @@ IDENTITY_DEFS=['/D','XDK_WORKER_MAP_PREVIOUS='+str(int(WORKER_MAP=='previous')),
                '/D','XDK_H264_NO_RFI='+H264_NO_RFI,
                '/D','XDK_H264_SINGLE_SLICE_REQUEST='+H264_SINGLE_SLICE_REQUEST,
                '/D','XDK_ENABLE_AUTO_LIVE_TEST='+ENABLE_AUTO_LIVE_TEST]
+if H264_LEAN_REPLAY == '1':
+    IDENTITY_DEFS += ['/D', 'XDK_H264_LEAN_REPLAY=1']
 VMX_AB_EXPERIMENT=os.environ.get('XDK_VMX_AB_EXPERIMENT','0')
 if VMX_AB_EXPERIMENT not in ('0','1'):raise SystemExit('XDK_VMX_AB_EXPERIMENT must be 0 or 1')
 IDENTITY_DEFS += ['/D','XDK_VMX_AB_EXPERIMENT='+VMX_AB_EXPERIMENT]
@@ -335,11 +340,12 @@ def target_app():
     """Our code: the shared app, GameStream client and UI (src/), compiled as
     C++ like moonlight-common-c, plus the SDK platform layer (xdk/src)."""
     shared = [os.path.join(ROOT, "src", f) for f in
-              ("app.c", "config.c", "crypto.c", "http.c", "gamestream.c", "mdns.c", "mdns_net.c", "host_cache.c", "wake_net.c",
-               "ui/canvas.c", "ui/font.c", "ui/draw.c", "ui/ui.c", "ui/image.c", "ui/file_explorer_view.c",
+              ("app.c", "config.c", "crypto.c", "phone_input.c", "http.c", "gamestream.c", "mdns.c", "mdns_net.c", "host_cache.c", "wake_net.c",
+               "ui/canvas.c", "ui/font.c", "ui/draw.c", "ui/ui.c", "ui/image.c", "ui/file_explorer_view.c", "ui/components.c", "ui/host_hub.c", "ui/hub_background.c", "ui/library_view.c",
                "update/update_crypto.c", "update/update_manifest.c", "update/update_journal.c",
                "update/update_http.c", "update/update_service.c", "update/update_tls_roots.c")]
     shared += [os.path.join(ROOT, "third_party", "monocypher", f) for f in ("monocypher.c", "monocypher-ed25519.c")]
+    shared += [os.path.join(ROOT, "third_party", "qrcodegen", "qrcodegen.c")]
     platform = [os.path.join(SRC, f + ".cpp") for f in ("main_xdk", "gfx_xdk", "gfx_ui", "audio_xdk", "input_xdk", "video_cached", "gfx_stream_menu", "performance_xdk", "aurora_shortcuts_xdk", "crt_output_bridge", "file_explorer_xdk")]
     flags = HOT + IDENTITY_DEFS + UPDATE_DEFS + ["/FIxdk_compat.h", "/I", os.path.join(MLC, "src"), "/I", os.path.join(OPUS, "include")] + MBEDTLS_DEFS
     srcs = [(s, ["/TP"]) for s in shared + platform]
@@ -351,7 +357,7 @@ def target_app():
     video_flags = ["/TP", "/I", FFMPEG]
     if STAGE_PROFILE == '1':
         video_flags.extend(["/D", "XDK_H264_STAGE_PROFILE=1"])
-    srcs.append((os.path.join(SRC, "video_xdk.cpp"), video_flags))
+    srcs.extend((os.path.join(SRC, filename), video_flags) for filename in ("video_xdk.cpp","video_shared.cpp"))
     srcs.append((generate_fonts(), ["/TC"]))
     objs = compile_all("app", srcs, flags, base=ROOT)
     if objs is None:

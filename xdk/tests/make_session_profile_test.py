@@ -40,5 +40,5 @@ assert stream.index('video_decoder_resolve(cfg.decoder_backend)') < stream.index
 assert stream.index('video_decoder_resolve(cfg.decoder_backend)') < stream.index('launch_selected_begin(')
 assert app.index('video_set_options(&vo);') < app.index('video_init_callbacks(&dr);')
 prefix = stream[:stream.index('    char selected_title[64];')]
-fixture = fixture.replace('/* ACTUAL_DECODER_PREFLIGHT */', prefix + '\n    decoder_preflight_passed=true;\n}\n')
+fixture = fixture.replace('/* ACTUAL_DECODER_PREFLIGHT */', 'static void hub_background_release(void){}\n' + prefix + '\n    decoder_preflight_passed=true;\n}\n')
 Path(sys.argv[1]).write_text(fixture)

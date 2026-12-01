@@ -43,6 +43,9 @@ bool gfx_init(void);
 /* Exclusive use of the D3D device from the calling thread (UI or video). */
 D3DDevice *gfx_begin(void);
 void gfx_end(void);
+/* Before XLaunchNewImage: waits for all GPU work and keeps the device lock,
+ * so no other thread submits GPU work while the title is replaced. */
+void gfx_quiesce_for_launch(void);
 
 /* Draws a textured rectangle (logical UI coordinates) with one of the pixel shaders.
  * The caller sets the textures: RGB uses sampler 0, YUV uses 0 (Y), 1 (U), 2 (V). */
@@ -124,7 +127,9 @@ void cached_video_presented(int current,bool shown);
 void cached_video_invalidate_history(void);
 void cached_video_smoothing_snapshot(struct smoothing_diagnostics *out);
 int cached_video_publish(const BYTE *const planes[3], const int pitches[3], struct gfx_copy_cost *cost);
-int cached_video_publish_picture(const BYTE *const planes[3],const int pitches[3],struct gfx_copy_cost *cost,uint64_t picture);
+struct shared_video_frame;
+int cached_video_publish_picture(const BYTE *const planes[3],const int pitches[3],struct gfx_copy_cost *cost,uint64_t picture,shared_video_frame *shared=NULL);
+void cached_video_sync_shared(D3DDevice *device,int slot);
 struct frame_pacing_record;
 void cached_video_set_last_meta(const struct frame_pacing_record *meta);
 bool cached_video_get_slot_meta(int slot, struct frame_pacing_record *out);

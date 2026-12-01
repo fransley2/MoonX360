@@ -4,10 +4,10 @@
 #define MOONX_PRODUCT_ID "moonx360"
 #endif
 #ifndef MOONX_VERSION
-#define MOONX_VERSION "0.2.6"
+#define MOONX_VERSION "0.2.7"
 #endif
 #ifndef MOONX_BUILD_ID
-#define MOONX_BUILD_ID 100
+#define MOONX_BUILD_ID 101
 #endif
 #ifndef MOONX_LAUNCHER_VERSION
 #define MOONX_LAUNCHER_VERSION 1

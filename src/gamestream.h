@@ -22,6 +22,8 @@ struct gs_server {
     char hostname[64];          /* PC name from serverinfo, may be empty */
     unsigned short http_port, https_port;
     bool paired;
+    bool peer_known;
+    unsigned char peer[32];
     int current_game;
     bool launch_resumed; /* actual /resume decision after refreshed serverinfo */
     int server_major_version;
@@ -35,7 +37,10 @@ struct gs_server {
 
 /* Last human-readable error from any gs_* call. */
 const char *gs_error(void);
+/* Optional: localize error formats (the English text is the key). */
+void gs_set_error_translator(const char *(*translate)(const char *english));
 enum gs_error_code gs_error_kind(void);
+void gs_request_diagnostics(int *status,uint32_t *elapsed);
 void gs_set_request_cancel(volatile int *cancel);
 
 bool gs_init(const struct client_identity *id);
@@ -43,6 +48,10 @@ bool gs_server_info(struct gs_server *srv, const char *address);
 bool gs_server_info_port(struct gs_server *srv,const char *address,unsigned short port,int timeout_ms);
 bool gs_wake_probe(struct gs_server *srv,const char *address,unsigned short port,int timeout_ms,volatile int *cancel);
 bool gs_pair(struct gs_server *srv, const char *pin);
+const char *gs_pairing_stage(void);
+bool gs_remember_peer(const struct gs_server *srv);
+bool gs_reset_saved_peer(const char *uuid);
+bool gs_use_saved_peer(struct gs_server *srv,const char *uuid);
 bool gs_unpair(struct gs_server *srv);
 int  gs_applist(struct gs_server *srv, struct gs_app *apps, int max_apps);
 bool gs_launch(struct gs_server *srv, STREAM_CONFIGURATION *cfg, int app_id, bool sops, bool local_audio);

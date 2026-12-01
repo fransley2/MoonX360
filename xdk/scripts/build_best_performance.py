@@ -23,7 +23,18 @@ BATCH16_PATCHES = (
     "v026-opt1-edge-nolhs",
     "v026-opt4-chroma-lf-nolhs",
     "v026-chroma-optA-vmx1d",
+    "ml360-mb-deblock",  # inert unless XVMX_MBDEBLOCK is set
+    "ml360-largest-first-all",
+    "ml360-mpeg2-direct-mc",  # inert unless XBOX_MPEG2_DIRECT is requested
+    "ml361-mpeg2-reader",  # Moonlight360 v0.6.1; inert unless XBOX_MPEG2_COEF / XBOX_MPEG2_READER
 )
+
+
+# Compile-time CABAC change (ml360-cabac-inline): x264 CABAC 720p60 capture,
+# 3 runs, -0.6 ms avg, frame hashes identical with and without it. On by
+# default; XDK_ML360_CABAC=0 builds without it (rollback).
+if os.environ.get("XDK_ML360_CABAC", "1") == "1":
+    BATCH16_PATCHES += ("ml360-cabac-inline",)
 
 
 def main():
@@ -34,13 +45,21 @@ def main():
         default=XDK / "build_best_performance",
         help="New output directory for this build",
     )
+    parser.add_argument(
+        "--h264-24-replay",
+        action="store_true",
+        help="Build an isolated benchmark with 24 H.264 slice contexts",
+    )
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=False)
 
     source = out / "ffmpeg-src"
     shutil.copytree(XDK / "deps/XBMC-360/libraries/ffmpeg", source)
-    patches = [XDK / "patches" / f"{name}.patch" for name in BATCH16_PATCHES]
+    patch_names = BATCH16_PATCHES
+    if args.h264_24_replay:
+        patch_names += ("h264-lean-24-replay",)
+    patches = [XDK / "patches" / f"{name}.patch" for name in patch_names]
     libavcodec_files = []
     xbox_files = []
     for patch in patches:
@@ -104,12 +123,15 @@ def main():
         XDK_SLICE_DISPATCH="legacy",
         XDK_VMX_AB_EXPERIMENT="0",
         XDK_H264_REFERENCE_MODE="0",
+        XDK_H264_LEAN_REPLAY="1" if args.h264_24_replay else "0",
         XDK_OPTIMIZED_YUV_COPY="0",
         XDK_YUV_STREAMING_COPY="0",
         XDK_YUV_CONTIGUOUS_PLANES="1",
         XDK_INPUT_FAST_KB_SKIP="0",
         XDK_WIRED_1392_MIN_KBPS="4000",
     )
+    if args.h264_24_replay:
+        env["XDK_ENABLE_AUTO_LIVE_TEST"] = "1"
     if xbox_dir is not None:
         env["XDK_FFMPEG_XBOX_DIR"] = str(xbox_dir)
     if "XEDK" not in env:

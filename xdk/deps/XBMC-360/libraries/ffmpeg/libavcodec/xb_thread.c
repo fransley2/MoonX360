@@ -41,6 +41,9 @@
 #include "libavutil/common.h"
 #include "../../../../../ffmpeg_xbox/h264_parallel_diagnostic.h"
 
+/* MoonX360 (main_xdk.cpp): logs a thread's effective hardware thread, core and priority. */
+void xdk_audit_thread(const char *name);
+
 typedef int (action_func)(AVCodecContext *c, void *arg);
 typedef int (action_func2)(AVCodecContext *c, void *arg, int jobnr, int threadnr);
 
@@ -183,6 +186,7 @@ static void* attribute_align_arg worker(void *v)
     int last_execute = 0;
     int thread_count = avctx->thread_count;
     int self_id;
+    int audited = 0;
 
     pthread_mutex_lock(&c->current_job_lock);
     self_id = c->current_job++;
@@ -206,6 +210,11 @@ static void* attribute_align_arg worker(void *v)
         if (c->active_jobs > c->peak_active_jobs)
             c->peak_active_jobs = c->active_jobs;
         pthread_mutex_unlock(&c->current_job_lock);
+
+        if (!audited) {   /* MoonX360: once, on the first job: after XSetThreadProcessor, outside the lock */
+            audited = 1;
+            xdk_audit_thread(avctx->codec_id == AV_CODEC_ID_MPEG2VIDEO ? "DecodeWorker/MPEG-2" : "DecodeWorker/H.264");
+        }
 
         c->rets[our_job%c->rets_count] = c->func ? c->func(avctx, (char*)c->args + our_job*c->job_size):
                                                    c->func2(avctx, c->args, our_job, self_id);
@@ -350,7 +359,12 @@ static int thread_init(AVCodecContext *avctx)
         /* Xbox 360: Pin worker threads to specific hardware threads */
         hThread = pthread_getw32threadhandle_np(c->workers[i]);
         SuspendThread(hThread);
-        XSetThreadProcessor(hThread, hw_thread(i));
+        if (avctx->codec_id==AV_CODEC_ID_MPEG2VIDEO && thread_count==6) {
+            static const int mpeg2_hw[6]={2,3,4,5,0,1};
+            XSetThreadProcessor(hThread,mpeg2_hw[i]);
+        } else {
+            XSetThreadProcessor(hThread, hw_thread(i));
+        }
         ResumeThread(hThread);
     }
 

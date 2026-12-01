@@ -2,6 +2,7 @@
 #include "anim.h"
 #include "design_system.h"
 #include "font.h"
+#include "hub_background.h"
 #include "layout.h"
 #include <math.h>
 #include <stdlib.h>
@@ -17,24 +18,110 @@ static canvas_t buttons;
 static struct ui_memory_info memory;
 static bool motion_enabled=true;
 bool ui_motion_enabled(void){return motion_enabled;}
-static struct {bool active,started;uint32_t start;int index;} transition={false,false,0,-1};
-void ui_transition_begin(void)
-{transition.active=motion_enabled;transition.started=false;transition.index=-1;}
-bool ui_transition_active(void){return enabled && ready && transition.active;}
-bool ui_transition_tick(uint32_t now)
+static bool effects_enabled=true;
+void ui_set_effects(bool value){effects_enabled=value;}
+bool ui_effects_enabled(void){return effects_enabled;}
+static struct {
+    bool known,active,started;
+    int group,index;
+    uint32_t start;
+    float x,y,w,h,from_x,from_w,current_x,current_w;
+} tab;
+static int saved_tab_index,saved_tab_group;
+static struct hub_background_scene background,saved_background;
+static bool background_registered,saved_background_registered,background_ticked;
+static uint32_t background_clock;
+/* Gradient, contours, sweeping glow and the selected-PC glow. Empty slots
+ * stay clipped out, so a texture finishing never shifts foreground indices. */
+enum { UI_BACKGROUND_SLOTS=4 };
+
+/* The active underline is one retained command. Fresh page content is
+ * already in its final position while the underline retargets. */
+static void tab_register(int index,int group)
 {
-    if(!ui_transition_active())return false;
-    if(!transition.started){transition.started=true;transition.start=now;}
-    uint32_t elapsed=(uint32_t)(now-transition.start);
-    unsigned alpha=elapsed>=UI_PAGE_FADE_MS?0:150u*(UI_PAGE_FADE_MS-elapsed)/UI_PAGE_FADE_MS;
-    if(transition.index<0){
-        cv_unclip(target);ui_fill(target,0,0,target->w,target->h,alpha<<24);
-        if(!ready || !used || commands[used-1].kind!=UI_RECT)return false;
-        transition.index=(int)used-1;
-    } else commands[transition.index].color=alpha<<24;
-    if(elapsed>=UI_PAGE_FADE_MS)transition.active=false;
-    return true; /* present the final transparent frame once */
+    struct ui_draw_command *c=commands+index;
+    bool same_strip=tab.known && tab.group==group && tab.y==c->y && tab.h==c->h;
+    if(!same_strip || !motion_enabled) {
+        tab.current_x=c->x;tab.current_w=c->w;tab.active=false;
+    } else if(tab.x!=c->x || tab.w!=c->w) {
+        tab.from_x=tab.current_x;tab.from_w=tab.current_w;
+        tab.active=true;tab.started=false;
+    }
+    tab.known=true;tab.group=group;tab.index=index;
+    tab.x=c->x;tab.y=c->y;tab.w=c->w;tab.h=c->h;
+    c->x=tab.current_x;c->w=tab.current_w;
 }
+
+void ui_tab_indicator(canvas_t *canvas,int group,float x,float y,float w,float h,float r,uint32_t color)
+{
+    unsigned index=used;
+    ui_round(canvas,x,y,w,h,r,color);
+    if(ready && target==canvas && used==index+1)tab_register((int)index,group);
+}
+
+bool ui_tab_motion_active(void){return ready && tab.index>=0 && tab.active;}
+void ui_tab_motion_tick(uint32_t now)
+{
+    if(!ui_tab_motion_active())return;
+    if(!tab.started){tab.started=true;tab.start=now;}
+    float progress=ui_anim_progress(now,tab.start,UI_TAB_INDICATOR_MS);
+    float settle=ui_ease_out_cubic(progress);
+    tab.active=progress<1.0f;
+    tab.current_x=tab.active?tab.from_x+(tab.x-tab.from_x)*settle:tab.x;
+    tab.current_w=tab.active?tab.from_w+(tab.w-tab.from_w)*settle:tab.w;
+    commands[tab.index].x=tab.current_x;
+    commands[tab.index].w=tab.current_w;
+}
+
+static void tab_finish(void)
+{
+    tab.active=false;
+    tab.current_x=tab.x;tab.current_w=tab.w;
+    if(ready && tab.index>=0){commands[tab.index].x=tab.x;commands[tab.index].w=tab.w;}
+}
+
+static void redraw_background(uint32_t now)
+{
+    unsigned end=used;
+    bool was_recording=recording;
+    recording=true;used=0;
+    int left=target->cx0,top=target->cy0,right=target->cx1,bottom=target->cy1;
+    cv_unclip(target);
+    struct hub_background_scene frame=background;
+    frame.policy.motion=frame.policy.motion && motion_enabled;
+    frame.policy.effects=frame.policy.effects && effects_enabled;
+    hub_background_render(target,&frame,now);
+    for(unsigned i=used;i<UI_BACKGROUND_SLOTS;i++)memset(commands+i,0,sizeof(commands[i]));
+    cv_clip(target,left,top,right-left,bottom-top);
+    used=end;recording=was_recording;memory.commands=used;
+}
+
+bool ui_draw_background_begin(canvas_t *canvas,const struct hub_background_scene *scene,uint32_t now)
+{
+    if(!recording || target!=canvas || used)return false;
+    background=*scene; background_registered=true; background_ticked=false;
+    used=UI_BACKGROUND_SLOTS;
+    redraw_background(now);
+    background_clock=now; background_ticked=true;
+    return true;
+}
+
+bool ui_draw_background_due(uint32_t now)
+{
+    if(!ready || !background_registered || !background.policy.effects || !effects_enabled)return false;
+    if(!(motion_enabled && background.policy.motion) && !hub_background_pending())return false;
+    unsigned interval=ui_get_backdrop()==0?16u:33u;
+    return !background_ticked || now-background_clock>=interval;
+}
+
+void ui_draw_background_tick(uint32_t now)
+{
+    if(!ui_draw_background_due(now))return;
+    redraw_background(now);
+    background_ticked=true;
+    background_clock=now;
+}
+
 static bool focus_feedback; /* Older synchronous presenters need no terminal-frame retry. */
 static struct cover_fade {const void *pixels;uint32_t generation,start,stamp;bool started,active;} art_fades[12];
 static struct cover_ref {unsigned command,slot;uint32_t color;} art_refs[16];
@@ -104,7 +191,7 @@ void ui_set_motion(bool value)
 {
     motion_enabled=value;
     if(!value) {
-        transition.active=false;
+        tab_finish();
         bool visible=ready && focus.registered;
         ui_focus_finish();focus.pending=visible;
     }
@@ -153,6 +240,7 @@ static void raster(const struct ui_draw_command *c) {
     switch(c->kind) {
     case UI_RECT:cv_rrect(target,c->x,c->y,c->w,c->h,c->r,c->color);break;
     case UI_GRADIENT:cv_vgradient(target,(int)c->x,(int)c->y,(int)c->w,(int)c->h,c->color,c->bottom);break;
+    case UI_BACKDROP:cv_vgradient(target,(int)c->x,(int)c->y,(int)c->w,(int)c->h,c->top,c->base);break;
     case UI_OUTLINE:cv_rrect_outline(target,c->x,c->y,c->w,c->h,c->r,c->t,c->color);break;
     case UI_LINE:cv_line(target,c->x,c->y,c->w,c->h,c->t,c->color);break;
     case UI_TRIANGLE:cv_triangle(target,c->x,c->y,c->w,c->h,c->x2,c->y2,c->color);break;
@@ -215,6 +303,7 @@ static void raster(const struct ui_draw_command *c) {
 }
 void ui_draw_software(void) {
     if(!ready)return;
+    tab_finish();
     /* A CPU fallback has no retained GPU animation loop. Complete cover fades
      * before rasterizing so a failed shader cannot leave permanently dim art. */
     for(unsigned i=0;i<art_ref_count;i++){if(commands[art_refs[i].command].kind==UI_IMAGE)commands[art_refs[i].command].color=art_refs[i].color;art_fades[art_refs[i].slot].active=false;}
@@ -233,13 +322,16 @@ static struct ui_draw_command *push(canvas_t *c,int kind) {
 void ui_draw_enable(bool value) {enabled=value;if(!value)ui_draw_suspend();}
 bool ui_draw_enabled(void) {return enabled;}
 bool ui_draw_recording(void) {return recording;}
-void ui_draw_begin(canvas_t *c) {art_ref_count=0;art_pending=false;focus.registered=focus.pending=false;transition.index=-1;target=c;used=0;ready=recording=enabled;memory.commands=0;memory.canvas_bytes=(uint32_t)c->w*c->h*4;}
-void ui_draw_suspend(void) {art_ref_count=0;art_pending=false;focus.known=focus.active=focus.registered=focus.pending=false;transition.active=false;recording=ready=false;used=0;}
+void ui_draw_begin(canvas_t *c) {art_ref_count=0;art_pending=false;focus.registered=focus.pending=false;background_registered=false;tab.index=-1;target=c;used=0;ready=recording=enabled;memory.commands=0;memory.canvas_bytes=(uint32_t)c->w*c->h*4;}
+void ui_draw_suspend(void) {art_ref_count=0;art_pending=false;focus.known=focus.active=focus.registered=focus.pending=false;tab.active=tab.known=false;tab.index=-1;background_registered=false;recording=ready=false;used=0;}
 void ui_scene_drop(void) {scene_count=0;}
 bool ui_scene_store(void) {
     scene_count=0;
     if(!ready || used>sizeof(scene)/sizeof(scene[0]))return false;
     memcpy(scene,commands,used*sizeof(commands[0]));scene_count=used;
+    saved_background=background;saved_background_registered=background_registered;
+    saved_tab_index=tab.index;saved_tab_group=tab.group;
+    if(saved_tab_index>=0){scene[saved_tab_index].x=tab.x;scene[saved_tab_index].w=tab.w;}
     for(unsigned i=0;i<art_ref_count;i++)scene[art_refs[i].command].color=art_refs[i].color;
     return true;
 }
@@ -247,6 +339,9 @@ bool ui_scene_restore(canvas_t *canvas) {
     if(!enabled || !scene_count)return false;
     ui_draw_begin(canvas);memcpy(commands,scene,scene_count*sizeof(commands[0]));
     used=scene_count;memory.commands=used;
+    background=saved_background;background_registered=saved_background_registered;
+    if(saved_tab_index>=0)tab_register(saved_tab_index,saved_tab_group);
+    background_ticked=false;
     /* Recover only known cover commands; brand/button images never fade. */
     unsigned total=used;
     for(unsigned i=0;i<total;i++)if(commands[i].kind==UI_IMAGE)for(int j=0;j<12;j++)
@@ -273,6 +368,14 @@ void ui_gradient(canvas_t *c,int x,int y,int w,int h,uint32_t top,uint32_t botto
     struct ui_draw_command *d=push(c,UI_GRADIENT);if(!d){cv_vgradient(c,x,y,w,h,top,bottom);return;}
     d->x=(float)x;d->y=(float)y;d->w=(float)w;d->h=(float)h;d->color=top;d->bottom=bottom;
 }
+void ui_backdrop(canvas_t *c,float x,float y,float w,float h,int style,float seconds,uint32_t accent,
+                 uint32_t secondary,uint32_t top,uint32_t base,float glow_x,float glow_y,float glow_r,
+                 float intensity) {
+    struct ui_draw_command *d=push(c,UI_BACKDROP);
+    if(!d){cv_vgradient(c,(int)x,(int)y,(int)w,(int)h,top,base);return;}
+    d->x=x;d->y=y;d->w=w;d->h=h;d->r=(float)style;d->t=seconds;d->x2=glow_x;d->y2=glow_y;
+    d->color=accent;d->bottom=secondary;d->top=top;d->base=base;d->glow_r=glow_r;d->intensity=intensity;
+}
 void ui_outline(canvas_t *c,float x,float y,float w,float h,float r,float t,uint32_t color) {
     struct ui_draw_command *d=push(c,UI_OUTLINE);if(!d){cv_rrect_outline(c,x,y,w,h,r,t,color);return;}
     d->x=x;d->y=y;d->w=w;d->h=h;d->r=r;d->t=t;d->color=color;
@@ -290,12 +393,12 @@ void ui_triangle(canvas_t *c,float x,float y,float x1,float y1,float x2,float y2
     struct ui_draw_command *d=push(c,UI_TRIANGLE);if(!d){cv_triangle(c,x,y,x1,y1,x2,y2,color);return;}
     d->x=x;d->y=y;d->w=x1;d->h=y1;d->x2=x2;d->y2=y2;d->color=color;
 }
-void ui_picture_region(canvas_t *c,const uint32_t *pixels,int iw,int ih,int sx,int sy,int sw,int sh,
+void ui_picture_region(canvas_t *c,const uint32_t *pixels,int iw,int ih,float sx,float sy,int sw,int sh,
                        float x,float y,float w,float h,unsigned alpha,uint32_t generation) {
     if(!pixels||iw<=0||ih<=0||sw<=0||sh<=0||w<=0||h<=0)return;
     struct ui_draw_command local,*d=push(c,UI_IMAGE);
     if(!d) {memset(&local,0,sizeof(local));d=&local;d->kind=UI_IMAGE;d->clip[0]=c->cx0;d->clip[1]=c->cy0;d->clip[2]=c->cx1;d->clip[3]=c->cy1;}
-    d->pixels=pixels;d->iw=iw;d->ih=ih;d->sx=sx;d->sy=sy;d->sw=sw;d->sh=sh;d->x=x;d->y=y;d->w=w;d->h=h;
+    d->pixels=pixels;d->iw=iw;d->ih=ih;d->sx=(int)sx;d->sy=(int)sy;d->x2=sx-d->sx;d->y2=sy-d->sy;d->sw=sw;d->sh=sh;d->x=x;d->y=y;d->w=w;d->h=h;
     d->color=ARGB(alpha,255,255,255);d->generation=generation;
     if(d==&local) {canvas_t *save=target;target=c;raster(d);target=save;}
 }
@@ -337,8 +440,7 @@ static void draw_atlas_stick(canvas_t *c,int ox,const char *ch)
     int tw=font_text_width(FONT_BOLD,14.0f,ch);
     font_draw(c,FONT_BOLD,14.0f,ox+(32-tw)/2,21,HEX(0xF4F7F5),ch);
 }
-bool ui_button(canvas_t *c,const char *label,int x,int y,int w,int h) {
-    static const struct {const char *name;int sx,sw;} map[]={
+static const struct {const char *name;int sx,sw;} button_map[]={
         {"A",0,32},{"B",32,32},{"X",64,32},{"Y",96,32},
         {"LB",128,40},{"RB",168,40},{"LT",208,40},{"RT",248,40},
         {"Start",288,32},{"Back",320,32},
@@ -346,9 +448,20 @@ bool ui_button(canvas_t *c,const char *label,int x,int y,int w,int h) {
         {"Left / Right",384,32},{"Left Right",384,32},{"\xE2\x86\x90 \xE2\x86\x92",384,32},
         {"Up / Down",416,32},{"Up Down",416,32},{"\xE2\x86\x91 \xE2\x86\x93",416,32},
         {"L3",448,32},{"LS",448,32},{"R3",480,32},{"RS",480,32}
-    };
-    int index=-1;
-    for(int i=0;i<(int)(sizeof(map)/sizeof(map[0]));i++)if(!strcmp(label,map[i].name)){index=i;break;}
+};
+static int button_index(const char *label)
+{
+    if(!label)return -1;
+    for(int i=0;i<(int)(sizeof(button_map)/sizeof(button_map[0]));i++)if(!strcmp(label,button_map[i].name))return i;
+    return -1;
+}
+int ui_button_atlas_width(const char *label)
+{
+    int index=button_index(label);
+    return index<0?0:button_map[index].sw;
+}
+bool ui_button(canvas_t *c,const char *label,int x,int y,int w,int h) {
+    int index=button_index(label);
     if(index<0)return false;
     if(!buttons.px) {
         if(!cv_init(&buttons,UI_BUTTON_ATLAS_W,UI_BUTTON_ATLAS_H))return false;
@@ -408,7 +521,7 @@ bool ui_button(canvas_t *c,const char *label,int x,int y,int w,int h) {
         draw_atlas_stick(&buttons,480,"R");
         memory.button_cpu_bytes=UI_BUTTON_ATLAS_W*UI_BUTTON_ATLAS_H*4;
     }
-    ui_picture_region(c,buttons.px,UI_BUTTON_ATLAS_W,UI_BUTTON_ATLAS_H,map[index].sx,0,map[index].sw,UI_BUTTON_ATLAS_H,(float)x,(float)y,(float)w,(float)h,255,1);
+    ui_picture_region(c,buttons.px,UI_BUTTON_ATLAS_W,UI_BUTTON_ATLAS_H,button_map[index].sx,0,button_map[index].sw,UI_BUTTON_ATLAS_H,(float)x,(float)y,(float)w,(float)h,255,1);
     return true;
 }
 

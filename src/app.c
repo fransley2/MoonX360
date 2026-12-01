@@ -42,8 +42,12 @@
 #include "app_list_cache.h"
 #include "app_identity.h"
 #include "performance.h"
+#include "ui/host_hub.h"
+#include "ui/actions.h"
+#include "ui/hub_background.h"
 #include "crypto.h"
 #include "gamestream.h"
+#include "http.h"
 #include "input.h"
 #include "settings_layout.h"
 #include "adaptive_stream.h"
@@ -51,6 +55,8 @@
 #include "mdns.h"
 #include "host_cache.h"
 #include "connection_flow.h"
+#include "phone_input.h"
+#include "../third_party/qrcodegen/qrcodegen.h"
 #include "product_features.h"
 #define PROFILE_LINK_LOG(text) plat_log(text)
 #include "profile_links.h"
@@ -71,12 +77,24 @@
 #define MAX_APPS 64
 
 static struct config cfg;
+/* Effective interface language from the saved preference. Auto asks the
+ * console every time it is applied (startup, reset, switching back to Auto);
+ * a manual choice wins. The preference itself is never overwritten. */
+static int apply_ui_language(void)
+{
+    int console_language=cfg.language==CONFIG_LANGUAGE_AUTO?plat_console_language():UI_XC_LANGUAGE_UNAVAILABLE;
+    int effective=ui_language_resolve(cfg.language,console_language);
+    ui_set_language(effective);
+    return effective;
+}
 static bool aurora_direct_active;
 static struct moonx_launch_data aurora_direct_data;
 static const char *selected_profile_name(void);
 static struct client_identity identity;
 static struct gs_server server;
 static bool have_identity;
+static bool rng_ready;
+static uint32_t app_entered_ms;
 static bool server_ok;
 static char server_error[200];
 
@@ -106,6 +124,10 @@ static void hosts_menu(int page);
 static void manage_host(void);
 static bool host_details(void);
 static bool recover_host_ui(void);
+static bool forget_selected_host(void);
+#ifdef _XBOX
+static bool mpeg2_host_missing;
+#endif
 static const char *host_key(void);
 static int selected_host_index(void);
 static const char *host_alias(void);
@@ -119,6 +141,16 @@ static bool wake_host(void);
 static struct home_art_cache home_art;
 static void ui_memory_menu(void);
 static void network_diagnostics_menu(void);
+static void connection_diagnosis_menu(void);
+static void connection_alert(const char *title,const char *reason,const char *detail);
+static void pairing_help(void);
+static bool repair_selected_connection(void);
+static void easy_connect(void);
+static bool wallpaper_load_poll(void);
+#ifdef _XBOX
+static void wallpaper_load_discard(void);
+#endif
+static bool forget_selected_host(void);
 static void latency_diagnostics_menu(void);
 static void launch_defaults_menu(void);
 #ifdef _XBOX
@@ -131,6 +163,12 @@ static bool tab_key(int key,int page)
     /* Shoulder navigation follows the four destinations drawn on every menu.
      * Stream controls remain available from Home and Settings. */
     static const int destinations[]={UI_HOME,UI_LIBRARY,UI_PAGE_COUNT,UI_SETTINGS};
+    if(cfg.home_layout==CONFIG_HOME_HOST_HUB) {
+        /* PCs / Library / Settings: the Hub is the only PC screen. */
+        static const int merged[]={UI_HOME,UI_LIBRARY,UI_SETTINGS};
+        int m=page==UI_LIBRARY?1:page==UI_HOME||page==UI_PAGE_COUNT?0:2;
+        m=(m+(key&LB_FLAG?2:1))%3;navigation_pending=merged[m];return true;
+    }
     int index=page==UI_HOME?0:page==UI_LIBRARY?1:page==UI_PAGE_COUNT?2:3;
     index=(index+(key&LB_FLAG?3:1))%4;
     navigation_pending=destinations[index];return true;
@@ -143,7 +181,27 @@ static bool tab_key(int key,int page)
 extern "C"
 #endif
 bool gfx_ui_present_pending(void);
+#include "ui/present_stats.h"
+#ifdef __cplusplus
+extern "C"
 #endif
+void gfx_ui_present_stats(struct ui_present_stats *out);
+#endif
+/* Menu presentation: attempts vs frames that reached the display vs skips by
+ * reason, and how long a pending redraw took to recover (Guide, fences). */
+static void cl_log(const char *fmt, ...);
+static void log_present_stats(const char *where)
+{
+#ifdef _XBOX
+    struct ui_present_stats s;gfx_ui_present_stats(&s);
+    cl_log("[PRESENT] where=%s attempts=%u submitted=%u skipped=%u system_ui=%u not_ready=%u fence=%u alloc=%u upload=%u drawn_hidden=%u recoveries=%u last_recovery_ms=%u max_recovery_ms=%u pending=%d\n",
+        where,s.attempts,s.outcome[UI_PRESENT_SUBMITTED],ui_present_skipped_total(&s),s.outcome[UI_PRESENT_SKIP_SYSTEM_UI],
+        s.outcome[UI_PRESENT_SKIP_NOT_READY],s.outcome[UI_PRESENT_SKIP_FENCE],s.outcome[UI_PRESENT_SKIP_ALLOC],
+        s.outcome[UI_PRESENT_SKIP_UPLOAD],s.outcome[UI_PRESENT_DRAWN_HIDDEN],s.recoveries,s.last_recovery_ms,s.max_recovery_ms,s.pending);
+#else
+    (void)where;
+#endif
+}
 
 static int wait_button(void)
 {
@@ -152,7 +210,7 @@ static int wait_button(void)
 
     while ((b = input_menu_pressed()) == 0) {
 #ifdef _XBOX
-        if (gfx_ui_present_pending() || ui_focus_tick(plat_now_ms()) || ui_transition_active())
+        if (ui_focus_tick(plat_now_ms()) || gfx_ui_present_pending())
             ui_present();
 #endif
         plat_sleep_ms(8);
@@ -193,7 +251,7 @@ static void remember_played_art(int id);
 static void stop_art_loader(plat_thread **loader);
 static void art_pause(bool pause);
 #ifdef _XBOX
-static volatile int launch_handoff;
+static volatile int launch_handoff,launch_handoff_failed;
 static bool launch_connecting;
 static struct ui_app launch_app;
 static uint32_t launch_ui_started;
@@ -240,7 +298,7 @@ static void *run_task(void *(*fn)(void *), void *arg, void (*draw)(void *ctx, ui
     while (!plat_atomic_load(&t.done)) {
         uint32_t now=plat_now_ms();
         int key=input_menu_pressed();
-        if((key&B_FLAG) || now-begun>=limit) {
+        if(!plat_atomic_load(&task_cancel) && ((key&B_FLAG) || now-begun>=limit)) {
             plat_atomic_store(&task_cancel,1);task_state(HOST_CANCELLING);art_pause(true);
             if(key&B_FLAG)task_was_cancelled=true;else task_timed_out=true;
             next_draw=now;
@@ -299,7 +357,113 @@ static void *run_busy(const char *title, const char *message, void *(*fn)(void *
     v.message[0] = '\0';
     if (message)
         snprintf(v.message, sizeof(v.message), "%s", message);
-    return run_task(fn, arg, draw_busy, &v);
+    void *ret = run_task(fn, arg, draw_busy, &v);
+    {char task_line[160];snprintf(task_line,sizeof(task_line),"[TASK] busy title=%s\n",title?title:"");plat_log(task_line);}
+    return ret;
+}
+
+/* The menu owns the worker handle and publishes readiness after joining it.
+ * Demand-driven generation with progress follows Moonlight360 v0.4.1
+ * (everythings-gonna-be-alright, app/src/session.c, open_client/session_start). */
+static plat_thread *identity_worker;
+static struct identity_job {
+    bool allow_generation;
+    enum crypto_identity_result result;
+    volatile int done;
+} identity_job;
+
+static void startup_log(const char *event, uint32_t at)
+{
+    char line[160];
+    snprintf(line, sizeof(line), "[STARTUP] %s tick_ms=%u app_elapsed_ms=%u\n",
+             event, at, at-app_entered_ms);
+    plat_log(line);
+}
+
+static void *identity_task(void *arg)
+{
+    struct identity_job *job = (struct identity_job *)arg;
+    uint32_t start = plat_now_ms();
+    enum crypto_identity_result result = crypto_load_identity(&identity, job->allow_generation);
+    if ((result == CRYPTO_IDENTITY_LOADED || result == CRYPTO_IDENTITY_GENERATED) && !gs_init(&identity)) {
+        crypto_free_identity(&identity);
+        result = CRYPTO_IDENTITY_FAILED;
+    }
+    const char *outcome = result == CRYPTO_IDENTITY_LOADED ? "loaded" :
+                          result == CRYPTO_IDENTITY_GENERATED ? "generated" :
+                          result == CRYPTO_IDENTITY_MISSING ? "missing" : "failed";
+    uint32_t end = plat_now_ms();
+    char line[200];
+    snprintf(line, sizeof(line),
+             "[STARTUP] identity mode=%s result=%s start_app_ms=%u end_app_ms=%u worker_ms=%u\n",
+             job->allow_generation ? "connect" : "load-only", outcome,
+             start-app_entered_ms, end-app_entered_ms, end-start);
+    plat_log(line);
+    job->result = result;
+    plat_atomic_store(&job->done, 1);
+    return NULL;
+}
+
+static bool identity_start(bool allow_generation)
+{
+    identity_job.allow_generation = allow_generation;
+    plat_atomic_store(&identity_job.done, 0);
+    identity_worker = plat_thread_start(identity_task, &identity_job);
+    if (!identity_worker)
+        startup_log("identity worker unavailable", plat_now_ms());
+    return identity_worker != NULL;
+}
+
+static void identity_collect(void)
+{
+    if (!identity_worker || !plat_atomic_load(&identity_job.done))
+        return;
+    plat_thread_join(identity_worker);
+    identity_worker = NULL;
+    have_identity = identity_job.result == CRYPTO_IDENTITY_LOADED ||
+                    identity_job.result == CRYPTO_IDENTITY_GENERATED;
+}
+
+static bool require_identity(void)
+{
+    identity_collect();
+    if (have_identity)
+        return true;
+    task_was_cancelled = false;
+    task_start_failed = false;
+    if (!rng_ready)
+        rng_ready = crypto_init();
+
+    if (rng_ready && (identity_worker || identity_start(true))) {
+        for (;;) {
+            if (input_menu_pressed() & B_FLAG) {
+                /* The worker may finish saving locally. This action sends no
+                 * host requests and a retry joins the same pending worker. */
+                task_was_cancelled = true;
+                return false;
+            }
+            identity_collect();
+            if (have_identity)
+                return true;
+            if (!identity_worker) {
+                if (identity_job.result != CRYPTO_IDENTITY_MISSING || !identity_start(true))
+                    break;
+            }
+            uint32_t now = plat_now_ms();
+            ui_draw_busy("Preparing client certificate",
+                         identity_job.allow_generation ?
+                         "Setting up this console for connections. First-time setup can take a moment. B goes back." :
+                         "Loading this console's saved certificate. B goes back.", now);
+            ui_present();
+            plat_sleep_ms(16);
+        }
+    }
+    task_start_failed = true;
+    if (!aurora_direct_active)
+        message(ICON_ERROR, "Couldn't prepare client certificate",
+                rng_ready ? "Check storage and the client certificate files, then try Connect again." :
+                            "The random number generator couldn't be seeded. Try Connect again.");
+    return false;
 }
 
 /* ------------------------------------------------------------ messages */
@@ -367,7 +531,7 @@ static void host_offline(const char *ip);
 struct refresh_job {
     struct gs_server result;
     char ip[64],uuid[80],error[200];unsigned short port;
-    bool ok,mismatch,discovery;
+    bool ok,mismatch,discovery,identity_failed;
 };
 static bool refresh_probe(struct refresh_job *j,const char *ip,unsigned short port,unsigned ms)
 {
@@ -381,7 +545,8 @@ static void *refresh_task(void *arg)
 {
     struct refresh_job *j=(struct refresh_job*)arg;
     task_state(HOST_PROBING);
-    bool found=refresh_probe(j,j->ip,j->port,HOST_PROBE_MS);
+    char address[64];
+    bool found=http_resolve_host(j->ip,address,&task_cancel) && refresh_probe(j,address,j->port,HOST_PROBE_MS);
     /* One shared LAN query. Names, TXT labels and MACs never authenticate a PC.
      * Legacy records without UUID cannot safely follow an address change. */
     if(!found && j->uuid[0] && j->discovery && !plat_atomic_load(&task_cancel)) {
@@ -420,30 +585,42 @@ static void *refresh_task(void *arg)
         gs_server_free(&j->result);memset(&j->result,0,sizeof(j->result));j->result.https_port=secure_port;
         task_state(HOST_AUTHENTICATING);
         j->result.cancel=&task_cancel;
-        j->ok=gs_server_info_port(&j->result,ip,port,HOST_AUTH_MS);
+        if(!gs_use_saved_peer(&j->result,uuid)) {
+            j->identity_failed=true;
+        } else {
+            j->ok=gs_server_info_port(&j->result,ip,port,HOST_AUTH_MS);
+            j->identity_failed=!j->ok && gs_error_kind()==GS_ERROR_IDENTITY;
+        }
         /* Check again on the authenticated response, before publishing endpoint. */
         if(j->ok && uuid[0] && !wake_identity(uuid,j->result.uuid)){j->ok=false;j->mismatch=true;}
     }
-    if(!j->ok)snprintf(j->error,sizeof(j->error),"%s",j->mismatch?
+    if(!j->ok)snprintf(j->error,sizeof(j->error),"%s",j->identity_failed?
+        "This PC's saved certificate could not be verified.":j->mismatch?
         "The address belongs to a different PC. Its identity was rejected.":
         j->uuid[0]?"We couldn't find this PC on the local network.":
         "This legacy host has no saved server identity. Reconnect at its known address or choose the PC in Hosts to upgrade it.");
     return NULL;
 }
-static void refresh_server(void)
+static bool connection_identity_failed;
+static bool connection_uuid_changed;
+static void refresh_server_at(unsigned short port,bool confirm_legacy)
 {
+    connection_identity_failed=connection_uuid_changed=false;
     if(!cfg.host[0]){server_ok=false;return;}
+    if(!require_identity()){server_ok=false;return;}
 #ifdef _XBOX
     if(aurora_direct_active)plat_direct_launch_stage("host network resolve begin");
 #endif
     struct refresh_job job;memset(&job,0,sizeof(job));
     snprintf(job.ip,sizeof(job.ip),"%s",cfg.host);snprintf(job.uuid,sizeof(job.uuid),"%s",host_saved_identity());
-    job.port=host_port(cfg.host);job.discovery=aurora_direct_active || cfg.mdns_discovery;
+    job.port=port;job.discovery=aurora_direct_active || cfg.mdns_discovery;
     struct ui_host view=host_view();char title[128];
-    snprintf(title,sizeof(title),ui_translate("Connecting to %s"),view.name && *view.name?view.name:"PC");
+    snprintf(title,sizeof(title),ui_translate("Connecting to %s"),view.name && *view.name?view.name:ui_translate("PC"));
     server_ok=false;server_error[0]=0;
     run_busy(title,NULL,refresh_task,&job);
-    if(job.ok && !job.uuid[0] && job.result.uuid[0] && !task_was_cancelled) {
+    connection_identity_failed=job.identity_failed;
+    connection_uuid_changed=job.mismatch;
+    if(confirm_legacy && job.ok && !job.uuid[0] && job.result.uuid[0] && !task_was_cancelled) {
         /* Old files have no server binding to authenticate against. A client
          * certificate may be paired with several PCs, so require one explicit
          * confirmation instead of assigning history/pairing to a reused IP. */
@@ -455,7 +632,9 @@ static void refresh_server(void)
             if(key&(UP_FLAG|DOWN_FLAG))choice=!choice;
             if(key&A_FLAG){if(!choice){job.ok=false;task_was_cancelled=true;}break;}}
     }
-    if(job.ok && !task_was_cancelled && !task_start_failed) {
+    if(job.ok && !task_was_cancelled && !task_timed_out && !task_start_failed) {
+        if(job.result.paired && job.result.peer_known && !gs_remember_peer(&job.result))
+            plat_log("[PAIR] legacy certificate pin could not be saved\n");
         gs_server_free(&server);server=job.result;memset(&job.result,0,sizeof(job.result));
         server.wake_cancel=NULL;server.cancel=NULL;server.info_timeout_ms=0;
         server.info.address=server.address;server.info.serverInfoAppVersion=server.app_version;
@@ -475,9 +654,13 @@ static void refresh_server(void)
         if(aurora_direct_active)plat_direct_launch_stage("host network resolve failed");
 #endif
         host_offline(job.ip);
-        snprintf(server_error,sizeof(server_error),"%s",task_start_failed?"Background task unavailable":task_was_cancelled?"Connection cancelled":job.error);
+        snprintf(server_error,sizeof(server_error),"%s",task_start_failed?"Background task unavailable":task_was_cancelled?"Connection cancelled":task_timed_out?"Connection timed out":job.error);
     }
     gs_server_free(&job.result);
+}
+static void refresh_server(void)
+{
+    refresh_server_at(host_port(cfg.host),true);
 }
 
 /* Menu-only discovery. A single worker validates candidates; UI owns all cache/socket writes.
@@ -614,6 +797,11 @@ static bool discovery_collect(void)
     plat_thread_join(probe_thread);probe_thread=NULL;
     if(plat_atomic_load(&probe.cancel)){gs_server_free(&probe.result);return false;}
     if(probe.ok) {
+        for(int i=0;i<hosts.count;i++)if(!probe.result.paired && probe.result.uuid[0] &&
+           wake_identity(hosts.hosts[i].uuid,probe.result.uuid) && strcmp(hosts.hosts[i].ip,probe.ip)) {
+            /* A plain advertisement cannot move a previously saved PC. */
+            gs_server_free(&probe.result);return false;
+        }
         for(int i=0;i<hosts.count;i++)if(!hosts.hosts[i].uuid[0] && !strcmp(hosts.hosts[i].ip,probe.ip)) {
             /* A legacy IP alone does not authorize moving any saved history
              * or pairing, including PCs other than the active selection. */
@@ -621,14 +809,13 @@ static bool discovery_collect(void)
             gs_server_free(&probe.result);return true;
         }
         remember_server(&probe.result);
-        if(!cfg.host[0]) {snprintf(cfg.host,sizeof(cfg.host),"%s",probe.ip);snprintf(cfg.host_uuid,sizeof(cfg.host_uuid),"%s",probe.result.uuid);config_save(&cfg);}
         if(!strcmp(cfg.host,probe.ip) && (!cfg.host_uuid[0] || wake_identity(cfg.host_uuid,probe.result.uuid))) {
             gs_server_free(&server);server=probe.result;memset(&probe.result,0,sizeof(probe.result));
             /* Published host metadata must never retain a finished worker token. */
             server.cancel=NULL;server.wake_cancel=NULL;
             server.info.address=server.address;server.info.serverInfoAppVersion=server.app_version;
             server.info.serverInfoGfeVersion=server.gfe_version;server.info.rtspSessionUrl=server.rtsp_session_url;
-            server.info_timeout_ms=0;server_ok=true;server_error[0]=0;
+            server.info_timeout_ms=0;server_ok=true;server_error[0]=0;plat_milestone(MS_HOST_ONLINE);
         } else if(!strcmp(cfg.host,probe.ip) && cfg.host_uuid[0]) {
             server_ok=false;snprintf(server_error,sizeof(server_error),"%s","The PC at this IP has a different identity. Choose the intended PC again in Hosts.");
         }
@@ -679,7 +866,21 @@ static bool probe_start(const char *ip,unsigned short port,uint32_t now)
 }
 static bool discovery_tick(void)
 {
+    identity_collect();
     uint32_t now=plat_now_ms();bool changed=discovery_collect();
+    ui_set_shell_status(plat_network_state(),plat_console_ip(),now);
+    /* Network comes up asynchronously: probe nothing until it has an address,
+     * and re-validate every cached host the moment it does. */
+    {static int last_net=-1;int net=plat_network_state();
+     if(net!=last_net) {
+         if(net==PLAT_NET_CONNECTED && last_net!=-1) {
+             memset(attempts,0,sizeof(attempts));mdns_close();mdns_ready=false;
+             next_socket_retry=0;next_discovery=0;discovery_round=0;
+             plat_log("[NET] address ready; refreshing hosts\n");
+         }
+         last_net=net;
+     }
+     if(net==PLAT_NET_INITIALIZING)return changed;}
     if(cfg.mdns_discovery && have_identity) {
         if(!next_socket_retry || (int32_t)(now-next_socket_retry)>=0) {
             bool ready=mdns_open();
@@ -687,13 +888,14 @@ static bool discovery_tick(void)
             if(!ready)plat_log("[MDNS] multicast unavailable; cached/manual hosts remain available\n");
             mdns_ready=ready;next_socket_retry=now+(ready?1000:30000);
         }
-        if(!next_discovery || (int32_t)(now-next_discovery)>=0) {
+        if(discovery_round<3 && (!next_discovery || (int32_t)(now-next_discovery)>=0)) {
             memset(&dns,0,sizeof(dns));mdns_send(MDNS_SERVICE,12);
-            static const uint32_t intervals[]={2000,5000,15000,60000};
-            next_discovery=now+intervals[discovery_round<3?discovery_round++:3];
+            static const uint32_t intervals[]={2000,5000,15000};
+            next_discovery=now+intervals[discovery_round++];
         }
         if(!next_dns_poll || (int32_t)(now-next_dns_poll)>=0){mdns_poll(&dns);next_dns_poll=now+100;}
-        if(!next_resolve || (int32_t)(now-next_resolve)>=0) {
+        if(discovery_round && (int32_t)(now-next_discovery)<0 &&
+           (!next_resolve || (int32_t)(now-next_resolve)>=0)) {
             /* Resolve split packets without a burst of per-frame queries. */
             for(int step=0;step<MDNS_MAX;step++) {
                 struct mdns_service *v=dns.services+(resolve_cursor++%MDNS_MAX);
@@ -715,6 +917,7 @@ static bool discovery_tick(void)
 
 /* ------------------------------------------------------------ IP editor */
 
+static bool phone_entry_text(char *buf,int capacity,const char *title);
 static bool edit_ip(char *ip, size_t len)
 {
     int o[4] = { 192, 168, 1, 2 }, sel = 0;
@@ -733,6 +936,19 @@ static bool edit_ip(char *ip, size_t len)
         if(tab_key(b,UI_HOME))return false;
         if (b & Y_FLAG) o[sel] = (o[sel] + 10) & 255;
         if (b & X_FLAG) o[sel] = (o[sel] + 246) & 255;
+        if (b & BACK_FLAG) {
+            /* Type the address on a phone; it fills the octets, A confirms. */
+            char typed[PHONE_INPUT_TEXT_MAX];
+            snprintf(typed, sizeof(typed), "%d.%d.%d.%d", o[0], o[1], o[2], o[3]);
+            if (phone_entry_text(typed, 16, "Host IP address")) {
+                int t[4];
+                if (sk_valid_ipv4(typed) && sscanf(typed, "%d.%d.%d.%d", &t[0], &t[1], &t[2], &t[3]) == 4)
+                    memcpy(o, t, sizeof(o));
+                else
+                    message(ICON_ERROR, "Invalid IPv4 address", "Use four numbers from 0 to 255, e.g. 192.168.1.10.");
+            }
+            continue;
+        }
         if (b & B_FLAG)
             return false;
         if (b & A_FLAG) {
@@ -972,12 +1188,55 @@ static bool edit_profile_name(char name[CONFIG_PROFILE_NAME_BYTES])
     }
 }
 static struct sk_user_dict sk_learned_words;
-static bool run_smart_keyboard(enum sk_mode mode,char *out,int capacity,const char *title,const char *subtitle)
+/* View/Back in a text field: type on a phone. A tiny LAN form with a random
+ * token in its address (shown as a QR code) lives only while this screen is
+ * open. Received text goes back to the field, where the user confirms it, so
+ * each field's own validation still runs. Returns true when text arrived. */
+static bool phone_entry_text(char *buf,int capacity,const char *title)
+{
+    static unsigned char qr[qrcodegen_BUFFER_LEN_MAX],scratch[qrcodegen_BUFFER_LEN_MAX],modules[177*177];
+    char url[96]={0},text[PHONE_INPUT_TEXT_MAX];
+    bool got=false;
+    struct phone_input_server *srv=phone_input_start(plat_console_ip(),url,sizeof(url));
+    if(!srv){message(ICON_ERROR,"Phone typing unavailable","The console has no network address yet, or ports 8360-8369 are busy.");return false;}
+    int qr_size=0;
+    if(qrcodegen_encodeText(url,scratch,qr,qrcodegen_Ecc_MEDIUM,qrcodegen_VERSION_MIN,10,qrcodegen_Mask_AUTO,true)) {
+        qr_size=qrcodegen_getSize(qr);
+        for(int y=0;y<qr_size;y++)for(int x=0;x<qr_size;x++)modules[y*qr_size+x]=qrcodegen_getModule(qr,x,y)?1:0;
+    }
+    struct phone_input_page page={ui_translate(title),ui_translate("Send to Xbox"),ui_translate("Sent. Check your TV."),
+        ui_translate("Plain HTTP on your local network: do not type passwords here.")};
+    struct pad pads[MAX_PADS];
+    bool released=false;
+    for(;;) {
+        ui_draw_phone_input(title,url,qr_size?modules:NULL,qr_size,
+            "Waiting for the phone. The text appears in the field; confirm it there.");
+        ui_present();
+        plat_sleep_ms(16);
+        if(phone_input_poll(srv,buf,(size_t)capacity,&page,text)) {
+            snprintf(buf,(size_t)capacity,"%s",text);
+            got=true;
+            break;
+        }
+        int mask=input_poll(pads),buttons=0;
+        for(int i=0;i<MAX_PADS;i++)if(mask&(1<<i))buttons|=pads[i].buttons;
+        if(!released){released=!(buttons&(BACK_FLAG|B_FLAG));continue;}
+        if(buttons&(B_FLAG|BACK_FLAG))break;
+    }
+    phone_input_stop(srv);
+    {char line[64];snprintf(line,sizeof(line),"[PHONE] closed, text %s\n",got?"received":"not sent");plat_log(line);}
+    return got;
+}
+static void phone_entry(struct sk_state *sk,const char *title)
+{
+    if(phone_entry_text(sk->text,sk->max_bytes,title))sk->cursor=(int)strlen(sk->text);
+}
+static bool run_smart_keyboard_ex(enum sk_mode mode,char *out,int capacity,const char *title,const char *subtitle,bool latin_first)
 {
     struct sk_state sk;
-    int lang=cfg.language==CONFIG_LANGUAGE_PT_BR?SK_LANG_PT_BR:
-             cfg.language==CONFIG_LANGUAGE_SPANISH?SK_LANG_ES:SK_LANG_EN;
-    sk_init(&sk,mode,lang,title,subtitle,out,capacity,&sk_learned_words);
+    sk_init(&sk,mode,SK_LANG_EN,title,subtitle,out,capacity,&sk_learned_words);
+    sk.latin_first=latin_first;
+    sk_configure_language(&sk,ui_get_language()); /* layout + dictionary from the interface language */
     /* Wait for controller release so opening button (e.g. Y/A) never leaks into typing. */
     struct pad pads[MAX_PADS];
     bool settled=false;
@@ -1004,7 +1263,12 @@ static bool run_smart_keyboard(enum sk_mode mode,char *out,int capacity,const ch
             if(abs(pads[i].ry)>abs(sp.ry))sp.ry=pads[i].ry;
         }
         if(!settled) {
-            if(!sp.a && !sp.b && !sp.x && !sp.y && !sp.start && !sp.lt && !sp.rt)settled=true;
+            if(!sp.a && !sp.b && !sp.x && !sp.y && !sp.start && !sp.lt && !sp.rt && !sp.back)settled=true;
+            continue;
+        }
+        if(sp.back) {
+            phone_entry(&sk,title);
+            settled=false;   /* the closing B/Back must not reach the keyboard */
             continue;
         }
         enum sk_result res=sk_step(&sk,&sp,plat_now_ms());
@@ -1015,6 +1279,8 @@ static bool run_smart_keyboard(enum sk_mode mode,char *out,int capacity,const ch
         }
     }
 }
+static bool run_smart_keyboard(enum sk_mode mode,char *out,int capacity,const char *title,const char *subtitle)
+{return run_smart_keyboard_ex(mode,out,capacity,title,subtitle,false);}
 static bool edit_search_query(char text[CONFIG_PROFILE_NAME_BYTES])
 {
     if(run_smart_keyboard(SK_MODE_SEARCH,text,CONFIG_PROFILE_NAME_BYTES,
@@ -1105,19 +1371,29 @@ static void stream_profile_menu(void)
     }
     profile_label_revision++;
     int personal=config_profiles_selected(&profiles,&cfg),factory=config_match_factory(&cfg);
-    int visible[CONFIG_PROFILE_COUNT];
-    const int factories=config_visible_factory_profiles(visible,CONFIG_PROFILE_COUNT);
-    int selected=personal>=0?factories+personal:0;
-    if(personal<0 && factory>0) {
-        for(int i=0;i<factories;i++)if(visible[i]==factory){selected=i;break;}
+    int all[CONFIG_PROFILE_COUNT],common[CONFIG_PROFILE_COUNT],extra[CONFIG_PROFILE_COUNT];
+    int factories=config_visible_factory_profiles(all,CONFIG_PROFILE_COUNT),common_count=0,extra_count=0;
+    int selected=0;
+    bool advanced=false;
+    for(int i=0;i<factories;i++) {
+        int preset=all[i];
+        bool primary=config_profile_is_primary(preset);
+        if(personal<0 && preset==factory){advanced=!primary;selected=primary?common_count:extra_count;}
+        if(primary)common[common_count++]=preset;
+        else extra[extra_count++]=preset;
     }
+    if(personal>=0)selected=common_count+personal;
     for(;;) {
         if(navigation_pending>=0)return;
-        int count=factories+profiles.count+1;
+        const int *visible=advanced?extra:common;
+        factories=advanced?extra_count:common_count;
+        int profile_rows=factories+(advanced?0:profiles.count);
+        int more=advanced?-1:profile_rows;
+        int count=profile_rows+(advanced?1:2);
         if(selected>=count)selected=count-1;
         struct ui_setting rows[CONFIG_PROFILE_COUNT+CONFIG_USER_PROFILE_MAX];
         char summaries[CONFIG_PROFILE_COUNT+CONFIG_USER_PROFILE_MAX][100];
-        for(int i=0;i<count-1;i++) {
+        for(int i=0;i<profile_rows;i++) {
             struct config preview=cfg;
             int pid=i<factories?visible[i]:0;
             if(i<factories){config_select_factory(&preview,pid);rows[i].label=ui_translate(config_preset_name(pid));}
@@ -1128,6 +1404,8 @@ static void stream_profile_menu(void)
                          pid==CONFIG_PROFILE_PERFORMANCE?"Low-latency 540p60 (5 Mbps) with automatic Catmull-Rom GPU upscale.":
                          pid==CONFIG_PROFILE_QUALITY?"Experimental 720p60 (12 Mbps, Fast Decode Off). Needs strong network and decode headroom; 60 FPS not guaranteed on all hosts.":
                          pid==CONFIG_PROFILE_STANDARD?"720p30 stable preset (6 Mbps) with maximum decode headroom.":
+                         pid==CONFIG_PROFILE_MPEG2_1080?"Experimental MPEG-2 1080p60 (30 Mbps). Requires a compatible Sunshine host and wired connection.":
+                         pid==CONFIG_PROFILE_H264_LEAN_1080?"Requires a wired connection and a software encoder using ultrafast on the PC. Set the Xbox output to 1080p.":
                          pid==CONFIG_PROFILE_1080_SMOOTH?"Experimental 1080p30 (10 Mbps, Fast Decode Off). For low-motion content or desktop viewing.":
                          pid==CONFIG_PROFILE_WIRELESS?"480p60 low-delay Wi-Fi preset (4 Mbps, 768 B packets, VSync Off, full deblocking).":
                          pid==CONFIG_PROFILE_CRT_DISPLAY?"4:3 SD CRT preset: 640x480, 3 Mbps, Fast Decode Off, preserves console output.":
@@ -1135,9 +1413,20 @@ static void stream_profile_menu(void)
                          "Applies on the next connection.";
         }
         rows[count-1].label=ui_translate("Save current as new profile");rows[count-1].value="Save";rows[count-1].help="Save effective stream, decoder, presentation and audio parameters as a new named profile.";
-        ui_draw_profiles(rows,count,selected,factories);ui_present();int key=wait_button();
-        if(key&B_FLAG)return;
+        if(more>=0) {
+            struct ui_setting row={"More profiles","Open","Higher resolutions, experimental profiles and CRT modes."};
+            rows[more]=row;
+        }
+        ui_draw_profiles(rows,count,selected,factories,more);ui_present();int key=wait_button();
+        if(key&B_FLAG) {
+            if(!advanced)return;
+            advanced=false;selected=common_count+profiles.count;continue;
+        }
         if(key&UP_FLAG)selected=(selected+count-1)%count;if(key&DOWN_FLAG)selected=(selected+1)%count;
+        if(selected==more) {
+            if(key&A_FLAG){advanced=true;selected=0;}
+            continue;
+        }
         if(selected==count-1){if(key&A_FLAG){save_current_profile();config_profiles_load(&profiles);}continue;}
         int user=selected-factories,choice=user<0?visible[selected]:selected+1;
         if(key&X_FLAG){edit_stream_profile(&profiles,user,choice);config_profiles_load(&profiles);continue;}
@@ -1184,8 +1473,8 @@ static const char *selected_profile_name(void)
     static char name[96],previous_name[CONFIG_PROFILE_NAME_BYTES];
     static struct stream_options previous;static int language=-1;static bool valid;static unsigned revision;
     struct stream_options current;config_profile_capture(&current,&cfg);
-    if(valid && revision==profile_label_revision && language==cfg.language && !memcmp(&current,&previous,sizeof(current)) && !strcmp(previous_name,cfg.user_profile))return name;
-    previous=current;revision=profile_label_revision;language=cfg.language;strcpy(previous_name,cfg.user_profile);valid=true;
+    if(valid && revision==profile_label_revision && language==ui_get_language() && !memcmp(&current,&previous,sizeof(current)) && !strcmp(previous_name,cfg.user_profile))return name;
+    previous=current;revision=profile_label_revision;language=ui_get_language();strcpy(previous_name,cfg.user_profile);valid=true;
     struct user_profiles profiles;memset(&profiles,0,sizeof(profiles));
     if(!config_profiles_load(&profiles))profiles.count=0;
     int selected=config_profiles_selected(&profiles,&cfg);
@@ -1202,6 +1491,10 @@ static void appearance_menu(void)
 {
     static const char *backgrounds[]={"MoonX360","Midnight","Solid graphite","Custom wallpaper","Focused game art"};
     static const char *accents[]={"Xbox green","Ocean blue","Warm amber","Soft violet"};
+    static const char *layouts[CONFIG_HOME_LAYOUT_COUNT]={"Dashboard","Host Hub"};
+    static const char *themes[CONFIG_THEME_COUNT]={"Classic","Aurora","Midnight"};
+    static const char *library_layouts[3]={"Classic","Cinematic","Grid"};
+    static const char *backdrops[4]={"Contours (original)","Waves","Aurora","Mist"};
     int selected=0,location=ui_location_enter("Customize Home");
     for(;;) {
         char volume[16];snprintf(volume,sizeof(volume),"%d%%",cfg.menu_volume);
@@ -1209,25 +1502,38 @@ static void appearance_menu(void)
             {"Background",backgrounds[cfg.ui_background],"Select an image with Choose wallpaper, or copy home-wallpaper.png to storage."},
             {"Accent color",accents[cfg.ui_accent],"Changes focus, the app symbol and the streaming panel. Launcher icon stays green."},
             {"Reduce Motion",cfg.ui_motion?"Off":"On","On uses immediate focus changes and wallpaper replacement."},
+            {"Reduce Effects",cfg.ui_effects?"Off":"On","On skips glow, shadows and animated backgrounds. Recommended for CRT."},
             {"Menu sounds",cfg.menu_sounds?"On":"Off","Short sounds for menu navigation and actions."},
             {"Menu volume",volume,"Independent of streaming audio volume."},
             {"Reset appearance","Reset","Restore the original geometric background and green accent."},
+            {"Home layout",layouts[cfg.home_layout],"Host Hub shows your computers in a carousel. Dashboard keeps the classic Home."},
+            {"Theme",themes[cfg.ui_theme],"Colors for Host Hub and new components."},
+            {"Library layout",library_layouts[cfg.library_layout],"Cinematic features the selected game; Grid shows more covers; Classic keeps the original rail."},
+            {"Animated background",backdrops[cfg.ui_backdrop],"Shader backgrounds for Host Hub and the Aurora/Midnight themes. Colors follow the theme and accent. Reduce Effects shows a still gradient."},
             {"Choose wallpaper","Browse","Select a PNG or JPEG image from local storage."}};
-        const int kinds[]={UI_OPTION_CYCLE,UI_OPTION_CYCLE,UI_OPTION_TOGGLE,UI_OPTION_TOGGLE,UI_OPTION_CYCLE,UI_OPTION_ACTION,UI_OPTION_OPEN};
-        ui_draw_settings_options("Customize Home",rows,kinds,7,selected);ui_present();
+        const int kinds[]={UI_OPTION_CYCLE,UI_OPTION_CYCLE,UI_OPTION_TOGGLE,UI_OPTION_TOGGLE,UI_OPTION_TOGGLE,UI_OPTION_CYCLE,UI_OPTION_ACTION,UI_OPTION_CYCLE,UI_OPTION_CYCLE,UI_OPTION_CYCLE,UI_OPTION_CYCLE,UI_OPTION_OPEN};
+        ui_draw_settings_options("Customize Home",rows,kinds,12,selected);ui_present();
         int key=wait_button();if(key&B_FLAG)break;
-        if(key&UP_FLAG)selected=(selected+6)%7;
-        if(key&DOWN_FLAG)selected=(selected+1)%7;
+        if(key&UP_FLAG)selected=(selected+11)%12;
+        if(key&DOWN_FLAG)selected=(selected+1)%12;
         if(key&(A_FLAG|LEFT_FLAG|RIGHT_FLAG)) {
             int direction=(key&LEFT_FLAG)?-1:1;
             if(selected==0)cfg.ui_background=(cfg.ui_background+direction+5)%5;
             if(selected==1)cfg.ui_accent=(cfg.ui_accent+direction+4)%4;
             if(selected==2)cfg.ui_motion=!cfg.ui_motion;
-            if(selected==3)cfg.menu_sounds=!cfg.menu_sounds;
-            if(selected==4){cfg.menu_volume+=direction*10;if(cfg.menu_volume<0)cfg.menu_volume=100;if(cfg.menu_volume>100)cfg.menu_volume=0;}
-            if(selected==6 && (key&A_FLAG))choose_wallpaper();
-            if(selected==5 && (key&A_FLAG)){cfg.ui_background=0;cfg.ui_accent=0;cfg.ui_motion=true;cfg.menu_sounds=true;cfg.menu_volume=18;}
-            ui_set_appearance(cfg.ui_background,cfg.ui_accent);ui_set_motion(cfg.ui_motion);ui_set_stream_hud(cfg.stream_menu_style,cfg.mouse_hud);
+            if(selected==3)cfg.ui_effects=!cfg.ui_effects;
+            if(selected==4)cfg.menu_sounds=!cfg.menu_sounds;
+            if(selected==5){cfg.menu_volume+=direction*10;if(cfg.menu_volume<0)cfg.menu_volume=100;if(cfg.menu_volume>100)cfg.menu_volume=0;}
+            if(selected==11 && (key&A_FLAG))choose_wallpaper();
+            if(selected==9)cfg.library_layout=(cfg.library_layout+direction+3)%3;
+            if(selected==7) {
+                cfg.home_layout=(cfg.home_layout+direction+CONFIG_HOME_LAYOUT_COUNT)%CONFIG_HOME_LAYOUT_COUNT;
+                ui_set_merged_hosts(cfg.home_layout==CONFIG_HOME_HOST_HUB);
+            }
+            if(selected==8)cfg.ui_theme=(cfg.ui_theme+direction+CONFIG_THEME_COUNT)%CONFIG_THEME_COUNT;
+            if(selected==10)cfg.ui_backdrop=(cfg.ui_backdrop+direction+4)%4;
+            if(selected==6 && (key&A_FLAG)){cfg.ui_background=0;cfg.ui_accent=0;cfg.ui_motion=true;cfg.ui_effects=true;cfg.menu_sounds=true;cfg.menu_volume=18;}
+            ui_set_appearance(cfg.ui_background,cfg.ui_accent);ui_set_motion(cfg.ui_motion);ui_set_effects(cfg.ui_effects);ui_set_theme(cfg.ui_theme);ui_set_backdrop(cfg.ui_backdrop);ui_set_library_layout(cfg.library_layout);ui_set_stream_hud(cfg.stream_menu_style,cfg.mouse_hud);
 #ifdef _XBOX
             audio_menu_configure(cfg.menu_sounds,cfg.menu_volume);
 #endif
@@ -1275,7 +1581,8 @@ static void maintenance_menu(int selected)
     }
     if(!selected) {
         if(!config_reset_preferences(&cfg)){message(ICON_ERROR,"Settings not reset","Could not save preferences. Existing settings were preserved.");return;}
-        ui_set_language(cfg.language);ui_set_appearance(cfg.ui_background,cfg.ui_accent);ui_set_motion(cfg.ui_motion);
+        ui_set_merged_hosts(cfg.home_layout==CONFIG_HOME_HOST_HUB);
+        apply_ui_language();ui_set_appearance(cfg.ui_background,cfg.ui_accent);ui_set_motion(cfg.ui_motion);ui_set_effects(cfg.ui_effects);ui_set_theme(cfg.ui_theme);ui_set_backdrop(cfg.ui_backdrop);ui_set_library_layout(cfg.library_layout);
         ui_set_stream_hud(cfg.stream_menu_style,cfg.mouse_hud);ui_set_exit_shortcut(cfg.quit_combo);
         plat_diagnostics_configure(cfg.diagnostic_log);
         message(ICON_CHECK,"Settings reset","Saved PCs, pairing and named profiles were kept.");
@@ -1401,7 +1708,13 @@ static void edit_custom_stream_resolution(void)
 static bool settings_child_hidden(int child)
 {
     if(child==MENU_CRT_PICTURE)return false;
-    return child==MENU_DECODER_BACKEND || child==MENU_DECODER || child==MENU_VIDEO_REFRESH;
+    return settings_child_hidden_for_platform(child,
+#ifdef _XBOX
+                                             true
+#else
+                                             false
+#endif
+    );
 }
 static bool settings_item_hidden(int id)
 {
@@ -1477,8 +1790,10 @@ static void app_updates_menu(void)
         view.available_build = st.available_build;
         view.status_text = st.status_key;
         if (st.available_build > 0) {
-            view.notes = cfg.language == CONFIG_LANGUAGE_PT_BR ? st.notes_pt_br :
-                         cfg.language == CONFIG_LANGUAGE_SPANISH ? st.notes_es : st.notes_en;
+            /* The server only offers EN, ES and PT-BR notes. */
+            int notes_language = ui_language_release_notes(ui_get_language());
+            view.notes = notes_language == CONFIG_LANGUAGE_PT_BR ? st.notes_pt_br :
+                         notes_language == CONFIG_LANGUAGE_SPANISH ? st.notes_es : st.notes_en;
         }
         view.download_total = st.download_total;
         view.download_done = st.download_done;
@@ -1594,23 +1909,25 @@ static void settings_menu(void)
 #endif
         int sel=focus[page];
         static const char *labels[SET_COUNT] = {
-            "Video resolution", "Frames per second (FPS)", "Video bitrate (Mbps)", "Fast decode", "Renderer", "V-Sync",
+            "Stream resolution", "Frames per second (FPS)", "Video bitrate (Mbps)", "Fast decode", "Renderer", "V-Sync",
             "Optimize game settings", "Play audio on PC", "Decoder benchmark",
             "Stream Profile", "Disconnect shortcut", "Calibrate sticks", "Save session report",
             "RTP packet size",
             "On-screen statistics", "Diagnostic capture", "View logs", "H.264 slices", "Bitrate comparisons",
             "Image quality", "Record session history", "Recent sessions", "Performance analysis",
             "Find PCs automatically (mDNS)", "UI resources", "Recovery information", "Network diagnostics",
-            "Streaming recommendations", "Detected video output", "App resolution", "Interface layout", "Language", "CPU layout", "Decode workers", "Restart Xbox", "Shut down Xbox", "Profile management", "Xbox audio output", "Desktop Mode", "Save profile", "Launch coverage", "Latency diagnostics", "Periodic picture refresh", "UI safe area", "CRT Interlace Clarity (Experimental)", "CRT TV app layout", "Restore previous app display", "Refresh smoothing", "Smoothing strength", "Video decoder",
+            "Streaming recommendations", "Detected video output", "Interface resolution", "Interface layout", "Interface language", "CPU layout", "Decode workers", "Restart Xbox", "Shut down Xbox", "Profile management", "Xbox audio output", "Desktop Mode", "Save profile", "Launch coverage", "Latency diagnostics", "Periodic picture refresh", "UI safe area", "CRT Interlace Clarity (Experimental)", "CRT TV app layout", "Restore previous app display", "Refresh smoothing", "Smoothing strength", "Video decoder",
             "Scaling Filter", "Aspect Ratio", "Screen Adjustment", "Output Status", "Reset CRT Settings", "GPU post-deblock", "PC Guide Button",
-            "CRT Preset", "Integer Scaling", "Frame Pacing (Experimental)",
+            "CRT Preset", "Integer Scaling", "Frame Pacing (Experimental)", "Video codec", "Shared video frames", "CPU optimization",
         };
         static const char *helps[SET_COUNT] = {
-            "A: enter a custom stream size. Left/Right: use a known size. The Xbox display mode is set separately.",
+            "Resolution requested from the PC for the next stream. A: enter a custom size. Left/Right: common sizes. "
+            "Interface resolution and the Xbox video output are separate settings.",
             "24, 30, 40, 50 or 60 FPS requested from the host, without interpolation. Smooth defaults to 60 FPS. "
             "Higher rates cost more decode time; rates that do not divide the 60 Hz display may look uneven.",
             "Requested bitrate: 1-70 Mbps. Changing it keeps the current decoder and image settings, then selects Custom. Applies next connection.",
-            "On skips H.264 deblocking for speed. Off retains automatic partial recovery under overload. Changing it selects Custom. Next connection.",
+            "H.264 only: On skips the deblocking filter to save decode time, with softer edges. Off keeps the filter; "
+            "under overload, automatic recovery may still skip it partially. No effect on MPEG-2. Changing it selects Custom. Applies next connection.",
             "GPU: the Xenos GPU converts and scales each frame (fastest). CPU modes are fallbacks if "
             "the GPU path misbehaves.",
             "Wait for the TV's refresh before showing a frame (no tearing). Off gives slightly lower latency.",
@@ -1646,12 +1963,14 @@ static void settings_menu(void)
             "Current automatic H.264 recovery and latest-frame behavior. This page does not change decoder, queue or recovery policy.",
             "Last stopped session: H.264 payload, decode queue age, drops, RTT and Moonlight FEC counters. Exact packet loss remains unavailable.",
             "Recommendations separate RTP/FEC reconstruction pressure, decoder overload and frequent-refresh risk. No automatic reconnect or mid-game parameter changes. Applies after sustained evidence.",
-            "Physical output detected from the console. HDMI/VGA/component output mode is configured in the Xbox dashboard.",
-            "Rendering resolution: Auto, widescreen 480p, 720p, 1080p or 640x480 (4:3). Applies after restarting the app; the console scales it to the physical output. It does not change the cable mode.",
+            "Video output the Xbox reports (read-only). HDMI, VGA or component mode is set in the Xbox dashboard.",
+            "Resolution MoonX360 draws at, for menus and the stream picture: Auto, widescreen 480p, 720p, 1080p or 640x480 (4:3). "
+            "The Xbox scales it to its video output. Applies after restarting the app; it does not change the cable or TV mode.",
             "Auto follows the Xbox display configuration. Choose a fixed aspect for the menus and stream HUD. Changes apply immediately.",
-            "Menu language: English, Spanish or Brazilian Portuguese. Host/game names and diagnostic logs are kept as received.",
+            "Language of the MoonX360 menus. Auto follows the language set on the Xbox; languages without a catalog use English. "
+            "Applies immediately. Game, PC and profile names and diagnostic logs are not translated.",
             "Balanced moves audio and input to HW0; Legacy keeps them on HW5 with presentation. Both keep the patched workers on HW1,2,4[,3]; Legacy does not restore the old worker map. Next connection; compare on hardware.",
-            "Four workers is the default. Three workers use one per physical core after rebuilding FFmpeg. More workers are not automatically faster. Next connection.",
+            "H.264 decode threads. Four is the default; three use one per physical core. More threads are not automatically faster. Applies next connection.",
             "Restart the console after a confirmation. No action is sent to the PC.",
             "Shut down the console after a confirmation. No action is sent to the PC.",
             "Use, edit, rename or delete profiles from Stream Profile.",
@@ -1660,7 +1979,8 @@ static void settings_menu(void)
             "Save effective stream, decoder, presentation and audio parameters as a new named profile.",
             "Cover time after first decoded frame. This timer does not detect game readiness.",
             "Last stopped session: local input, network, decode, presentation and audio timing. Enable Diagnostic capture for a bounded 45-second report.",
-            "Optional IDR refresh: Off, 0.125, 0.25, 1-10, 15, 20, 30, 45 or 60 seconds. Automatic error recovery stays active. Applies next stream.",
+            "Asks the PC for a new full picture (keyframe) at the chosen interval: Off, 0.125, 0.25, 1-10, 15, 20, 30, 45 or 60 seconds. "
+            "Separate from automatic error recovery, which stays active. Applies next stream.",
             "0-10% margin per edge for menus and HUDs only. Gameplay is not cropped. App restart required.",
             "Optional vertical luma filter for measured 480i output and SD streams. No temporal IDR smoothing. May soften fine detail; compare on the TV. Falls back when unavailable.",
             "Offer 4:3 UI, 640x480 app target and 5% UI margin. Saves previous app display settings. Requires app restart; never changes console video timing.",
@@ -1678,8 +1998,15 @@ static void settings_menu(void)
             "Choose a CRT Picture preset (CRT Standard 480, CRT Retro 4:3, CRT Integer Sharp or CRT Low Latency).",
             "Scale by integer multiples to preserve crisp pixels with letterboxing and pillarboxing.",
             "Experimental queue and refresh cadence mode for frame pacing research. Baseline is the default.",
+            "Auto tries MPEG-2 at 1080p60. MPEG-2 tries the Sunshine extension at any supported size. Unsupported hosts use H.264.",
+            "Experimental direct use of decoder memory by the GPU. Requires a compatible YUV layout. Applies next session.",
+            "Optimized uses the bit-exact H.264 deblocking, slice, CABAC and MPEG-2 motion paths measured on this console. Experimental adds MPEG-2 coefficient, clearing and transform paths still under test. Legacy decoder restores the previous CPU paths. Same picture either way. Next connection.",
         };
         char val[SET_COUNT][128];
+        snprintf(val[SET_VIDEO_CODEC],128,"%s",stream_codec_name(cfg.stream_codec));
+        snprintf(val[SET_SHARED_VIDEO],128,"%s",cfg.shared_video_frames?"Experimental":"Off");
+        /* 2 (Experimental) adds the Moonlight360 v0.6.1 MPEG-2 paths that are still under test. */
+        snprintf(val[SET_CPU_OPT],48,"%s",cfg.h264_cpu_opt==0?"Legacy decoder":cfg.h264_cpu_opt==2?"Experimental":"Optimized");
         snprintf(val[SET_DECODER_BACKEND],128,"%s",cfg.decoder_backend==VIDEO_DECODER_AUTO?"Auto (FFmpeg)":video_decoder_name(cfg.decoder_backend));
         snprintf(val[SET_REFRESH_SMOOTHING],128,"%s",cfg.refresh_smoothing?"GPU Smooth (Experimental)":"Off");
         snprintf(val[SET_SMOOTHING_STRENGTH],128,"%s",cfg.smoothing_strength?"Medium":"Low");
@@ -1722,7 +2049,7 @@ static void settings_menu(void)
         struct stream_options effective;
         config_profile_capture(&effective,&cfg);
         char profile_summary[192];
-        bool experimental=config_video_preset(&cfg)==CONFIG_PROFILE_1080_SMOOTH || config_video_preset(&cfg)==CONFIG_PROFILE_QUALITY;
+        bool experimental=config_video_preset(&cfg)==CONFIG_PROFILE_1080_SMOOTH || config_video_preset(&cfg)==CONFIG_PROFILE_H264_LEAN_1080 || config_video_preset(&cfg)==CONFIG_PROFILE_QUALITY;
         snprintf(profile_summary,sizeof(profile_summary),"%dx%d | %d FPS | %.1f Mbps%s%s",cfg.width,cfg.height,cfg.fps,cfg.bitrate_kbps/1000.0,
             experimental?". ":"",experimental?ui_translate("Experimental: performance may drop on Xbox 360."):"");
 #ifndef XDK_H264_REFERENCE_MODE
@@ -1749,8 +2076,8 @@ static void settings_menu(void)
             snprintf(val[SET_UI_LAYOUT],48,"%s (%s)",ui_translate("Auto"),
                      ui_layout_name(plat_resolve_ui_layout(cfg.ui_layout)));
         else snprintf(val[SET_UI_LAYOUT],48,"%s",ui_layout_name(cfg.ui_layout));
-        static const char *language_names[]={"English","Spanish","Portuguese (Brazil)"};
-        snprintf(val[SET_LANGUAGE],48,"%s",language_names[cfg.language]);
+        if(cfg.language==CONFIG_LANGUAGE_AUTO)snprintf(val[SET_LANGUAGE],64,"%s",ui_translate("Auto (Xbox language)"));
+        else snprintf(val[SET_LANGUAGE],64,"%s",ui_language_native_name(cfg.language));
         snprintf(val[SET_CPU_LAYOUT],48,"%s",cfg.thread_layout?"Balanced":"Legacy");
         snprintf(val[SET_WORKERS],48,"%d",cfg.decode_workers);
         snprintf(val[SET_RESTART],48,"%s",plat_power_available()?"Confirm...":"Unavailable");
@@ -1791,6 +2118,10 @@ static void settings_menu(void)
                 if(child==MENU_RESET_APP)rows[n].value="Confirm...";
                 map[n]=-1;children[n++]=child;continue;
             }
+#ifndef _XBOX
+            if (id==SET_VIDEO_CODEC || id==SET_SHARED_VIDEO) continue;
+#endif
+            if (cfg.stream_codec==STREAM_CODEC_MPEG2 && (id==SET_FAST || id==SET_SLICES || id==SET_WORKERS || id==SET_GPU_POST_DEBLOCK)) continue;
             if (settings_item_hidden(id))
                 continue;
             if (id == SET_RENDERER && !plat_has_renderer_choice())
@@ -1835,7 +2166,7 @@ static void settings_menu(void)
             switch(child) {
             case MENU_HOSTS:hosts_menu(UI_SETTINGS);break;
             case MENU_HOST_DETAILS:host_details();break;
-            case MENU_CONNECTION_TEST:refresh_server();if(!server_ok)recover_host_ui();break;
+            case MENU_CONNECTION_TEST:connection_diagnosis_menu();break;
             case MENU_ABOUT_INFO:message(ICON_INFO,"MoonX360 v" MOONX_VERSION,"MoonX360 / Xbox 360. Based on Xenonlight and Moonlight (GPLv3). Components: FFmpeg, mbedTLS, Monocypher, Opus, ENet, nanors and stb. Inter Regular/Semibold: SIL Open Font License. Full licenses are included in the release package and source tree.");break;
             case MENU_APPEARANCE:appearance_menu();break;
             case MENU_STREAM_UI:overlay_options_menu();break;
@@ -1935,9 +2266,11 @@ static void settings_menu(void)
             case SET_DISPLAY_INFO:break;
             case SET_DISPLAY_MODE:cfg.display_mode=(cfg.display_mode+d+5)%5;break;
             case SET_UI_LAYOUT:cfg.ui_layout=(cfg.ui_layout+d+UI_LAYOUT_COUNT)%UI_LAYOUT_COUNT;break;
-            case SET_LANGUAGE:cfg.language=(cfg.language+d+CONFIG_LANGUAGE_COUNT)%CONFIG_LANGUAGE_COUNT;ui_set_language(cfg.language);break;
+            case SET_LANGUAGE:cfg.language=ui_language_cycle(cfg.language,d);apply_ui_language();break;
             case SET_CPU_LAYOUT:cfg.thread_layout=!cfg.thread_layout;break;
             case SET_WORKERS:cfg.decode_workers=cfg.decode_workers==3?4:3;break;
+            case SET_CPU_OPT:{static const int order[3]={1,2,0};int k=0;while(k<2&&order[k]!=cfg.h264_cpu_opt)k++;
+                cfg.h264_cpu_opt=order[(k+(d<0?2:1))%3];break;}
             case SET_RESTART:case SET_SHUTDOWN:if((b&A_FLAG) && plat_power_available())power_menu(map[sel]==SET_RESTART);break;
             case SET_REPORT: cfg.session_report = !cfg.session_report; break;
             case SET_RES: {
@@ -1949,7 +2282,8 @@ static void settings_menu(void)
                     { 256, 240 }, { 320, 240 }, { 400, 240 }, { 432, 240 },
                     { 640, 240 }, { 640, 480 }, { 854, 480 }, { 960, 540 },
                     { 1280, 720 }, { 1920, 1080 }, { 1280, 240 }, { 1920, 240 },
-                    { 800, 600 }, { 1024, 768 }, { 2560, 240 }
+                    { 800, 600 }, { 1024, 768 }, { 2560, 240 },
+                    { 426, 240 }, { 640, 360 }, { 1152, 648 }, { 1600, 900 }
                 };
                 int count = (int)(sizeof(all_res) / sizeof(all_res[0]));
                 int cur = 8; /* default near 1280x720 if unrecognized */
@@ -1972,6 +2306,8 @@ static void settings_menu(void)
                 break;
             case SET_TEST_BITRATE: config_customize_stream(&cfg);cfg.bitrate_kbps = config_test_bitrate(&cfg,d); break;
             case SET_SLICES: cfg.slice_count = config_cycle_slices(cfg.slice_count, d); break;
+            case SET_VIDEO_CODEC: config_customize_stream(&cfg);cfg.stream_codec=(cfg.stream_codec+d+STREAM_CODEC_COUNT)%STREAM_CODEC_COUNT;break;
+            case SET_SHARED_VIDEO: cfg.shared_video_frames=!cfg.shared_video_frames;break;
             case SET_FAST: config_customize_stream(&cfg);cfg.fast_decode = !cfg.fast_decode; break;
             case SET_DECODER_BACKEND: cfg.decoder_backend=(video_decoder_validate(cfg.decoder_backend)+d+VIDEO_DECODER_COUNT)%VIDEO_DECODER_COUNT; break;
             case SET_RENDERER: cfg.renderer = (cfg.renderer + d + RENDERER_COUNT) % RENDERER_COUNT; break;
@@ -2020,32 +2356,83 @@ static void draw_pair(void *ctx, uint32_t t)
     else ui_draw_pair(&h, j->pin, t);
 }
 
-static void do_pair(void)
+struct connection_event {
+    const char *stage;
+    const char *code;
+    int http_status;
+    uint32_t request_ms;
+};
+static struct connection_event connection_events[8];
+static unsigned connection_event_next;
+
+static void connection_note(const char *stage,const char *code)
 {
-    struct pair_job job;
-    unsigned char r[4];
-    int i;
-
-    crypto_random(r, sizeof(r));
-    for (i = 0; i < 4; i++)
-        job.pin[i] = (char)('0' + r[i] % 10);
-    job.pin[4] = '\0';
-#ifdef _XBOX
-    if(launch_active())memcpy(job.pin,launch_pair_pin,sizeof(job.pin));
-#endif
-    job.ok = false;
-
-    task_state(HOST_PAIRING);task_limit_ms=300000;
-    run_task(pair_task, &job, draw_pair, &job);
-    if(task_was_cancelled)return;
-#ifdef _XBOX
-    if(launch_active()){if(job.ok)return;launch_end();}
-#endif
-    if (job.ok)
-        message(ICON_CHECK,"Paired","This PC recognizes the console. App launch and input depend on this client's permissions on the PC.");
-    else
-        message(ICON_ERROR, "Pairing failed", gs_error());
+    struct connection_event *e=connection_events+(connection_event_next++ % 8);
+    e->stage=stage;
+    e->code=code;
+    e->http_status=0;e->request_ms=0;
+    if(!strncmp(stage,"PAIRING",7) || !strcmp(stage,"CHECKING_HOST") ||
+       !strcmp(stage,"LOADING_APPS") || !strcmp(stage,"LAUNCHING_APP"))
+        gs_request_diagnostics(&e->http_status,&e->request_ms);
 }
+
+static void do_pair_from(int line)
+{
+    {char trace[80];snprintf(trace,sizeof(trace),"[PAIR] request source=app.c:%d direct=%d\n",line,(int)aurora_direct_active);plat_log(trace);}
+    if(!require_identity())return;
+    discovery_pause();
+    for(;;) {
+        struct pair_job job={0};
+        unsigned char r[4];
+        crypto_random(r,sizeof(r));
+        for(int i=0;i<4;i++)job.pin[i]=(char)('0'+r[i]%10);
+#ifdef _XBOX
+        if(launch_active())memcpy(job.pin,launch_pair_pin,sizeof(job.pin));
+#endif
+        task_state(HOST_PAIRING);
+        task_limit_ms=85000;
+        run_task(pair_task,&job,draw_pair,&job);
+        enum gs_error_code error=gs_error_kind();
+        bool timed_out=task_timed_out || error==GS_ERROR_TIMEOUT;
+        connection_note(gs_pairing_stage(),job.ok?"OK":task_was_cancelled?"CANCELLED":
+            timed_out?"PAIRING_TIMEOUT":error==GS_ERROR_IDENTITY?"HOST_IDENTITY_CHANGED":"PAIRING_REJECTED");
+        if(task_was_cancelled || task_start_failed || job.ok)return;
+#ifdef _XBOX
+        if(launch_active())launch_end();
+#endif
+        const char *help=timed_out?"The PIN expired. Open PIN on your PC and try again.":error==GS_ERROR_IDENTITY?
+            "This PC's saved certificate could not be verified.":
+            "Check the PIN on your PC. If prompted, remove only this console from the PC's client list.";
+        const struct ui_setting rows[]={
+            {"New PIN","Retry",help},
+            {"Repair connection","Open","Use this after reinstalling the host or replacing its certificate."},
+            {"Connection diagnostics","Open","Check the connection and see technical details."},
+            {"Forget this PC","Confirm","Remove this PC from your console's saved computers."},
+            {"Pairing help","Open","Open the host's PIN page on your PC."}
+        };
+        int selected=0;
+        bool retry=false;
+        while(!retry) {
+            const int actions[]={UI_OPTION_ACTION,UI_OPTION_OPEN,UI_OPTION_OPEN,UI_OPTION_ACTION,UI_OPTION_OPEN};
+            ui_draw_settings_options("Pairing recovery",rows,actions,5,selected);ui_present();
+            int key=wait_button();
+            if(key&B_FLAG){task_was_cancelled=true;return;}
+            if(key&UP_FLAG)selected=(selected+4)%5;
+            if(key&DOWN_FLAG)selected=(selected+1)%5;
+            if(!(key&A_FLAG))continue;
+            if(selected==0)retry=true;
+            if(selected==1 && repair_selected_connection())retry=true;
+            if(selected==2)connection_diagnosis_menu();
+            if(selected==3 && forget_selected_host())return;
+            if(selected==4)pairing_help();
+        }
+        /* Reconcile an uncertain final approval before opening another PIN prompt. */
+        refresh_server();
+        if(task_was_cancelled || !server_ok || server.paired)return;
+    }
+}
+#define do_pair() do_pair_from(__LINE__)
+
 
 /* ------------------------------------------------------------ streaming */
 
@@ -2063,6 +2450,7 @@ static void cl_connection_quality(int status) {plat_atomic_store(&connection_poo
 static volatile int termination_error;
 static char stage_text[96];
 static uint32_t connection_stage_ms;
+static int connection_stage;
 
 /* Moonlight's log lines go to the platform's debug output, not the screen. */
 static void cl_log(const char *fmt, ...)
@@ -2083,6 +2471,7 @@ static void cl_log(const char *fmt, ...)
 static void cl_stage_starting(int stage)
 {
     connection_stage_ms=plat_now_ms();
+    connection_stage=stage;
     cl_log("[NET] %s start\n",LiGetStageName(stage));
     cl_log("Stage starting: %s\n", LiGetStageName(stage));
     snprintf(stage_text, sizeof(stage_text), "Starting %s...", LiGetStageName(stage));
@@ -2103,8 +2492,12 @@ static void cl_stage_starting(int stage)
     if (stage >= STAGE_VIDEO_STREAM_INIT) {
 #ifdef _XBOX
         if(launch_active() && plat_atomic_load(&launch_handoff)!=2) {
+            if(plat_atomic_load(&launch_handoff_failed))return;
             plat_atomic_store(&launch_handoff,1);
-            while(plat_atomic_load(&launch_handoff)!=2)plat_sleep_ms(1);
+            uint32_t handoff_start=plat_now_ms();
+            while(plat_atomic_load(&launch_handoff)!=2 && !plat_atomic_load(&task_cancel) &&
+                  plat_now_ms()-handoff_start<1500u)plat_sleep_ms(1);
+            if(plat_atomic_load(&launch_handoff)!=2)plat_atomic_store(&launch_handoff_failed,1);
         } else
 #endif
         ui_suspended = true;
@@ -2122,8 +2515,10 @@ static void cl_stage_complete(int stage)
     plat_diagnostics_checkpoint(freeze_stage);
 }
 
+static int failed_connection_stage;
 static void cl_stage_failed(int stage, int err)
 {
+    failed_connection_stage=stage;
 #ifdef _XBOX
     launch_set_status(LAUNCH_FAILED);
 #endif
@@ -2131,6 +2526,15 @@ static void cl_stage_failed(int stage, int err)
     snprintf(stage_text, sizeof(stage_text), "%s failed (error %d)", LiGetStageName(stage), err);
     plat_diagnostics_checkpoint(stage_text);
 }
+
+#ifdef _XBOX
+static DecoderRendererSetup launch_decoder_setup;
+static int connection_decoder_setup(int format,int width,int height,int fps,void *ctx,int flags)
+{
+    if(plat_atomic_load(&launch_handoff_failed) || plat_atomic_load(&task_cancel))return -1;
+    return launch_decoder_setup(format,width,height,fps,ctx,flags);
+}
+#endif
 
 static void cl_connection_terminated(int err)
 {
@@ -2173,6 +2577,7 @@ static void *connect_task(void *arg)
     if(plat_atomic_load(&task_cancel))return NULL;
     uint32_t begun=plat_now_ms();plat_log("[NET] LiStartConnection start\n");
     struct connect_job *j = (struct connect_job *)arg;
+    failed_connection_stage=0;
     j->ret = LiStartConnection(&server.info, j->sc, j->cl, j->dr, j->ar, NULL, 0, NULL, 0);
     perf_record(PERF_NEGOTIATION,(uint64_t)(plat_now_ms()-begun)*1000);
     if(j->ret==0)perf_mark(PERF_CONNECTED);
@@ -2577,6 +2982,8 @@ static bool stream_once(int app_id, const char *app_title)
     stream_return_home=false;
 #ifdef _XBOX
     if(!launch_active())launch_selected_begin(app_id,app_title);
+    connection_begun=launch_ui_started; /* includes Play preflight and launch */
+    plat_begin_video_prepare(); /* no-op if already started at boot */
 #endif
     discovery_pause();
 #ifdef _XBOX
@@ -2676,6 +3083,16 @@ static bool stream_once(int app_id, const char *app_title)
     if(audio_fallback_reason())plat_log(audio_fallback_reason());
 #endif
     lj.sc.supportedVideoFormats = VIDEO_FORMAT_H264;
+#ifdef _XBOX
+    if (cfg.stream_codec==STREAM_CODEC_MPEG2 ||
+        (cfg.stream_codec==STREAM_CODEC_AUTO && cfg.width==1920 && cfg.height==1080 && cfg.fps==60))
+        lj.sc.supportedVideoFormats |= VIDEO_FORMAT_MPEG2;
+    /* An explicit MPEG-2 choice on a host without the extension silently became H.264: say so. */
+    if (cfg.stream_codec==STREAM_CODEC_MPEG2 && !(server.info.serverCodecModeSupport & SCM_MPEG2)) {
+        cl_log("[NET] MPEG-2 requested; host codec mask=0x%08X has no MPEG-2, using H.264\n",(unsigned)server.info.serverCodecModeSupport);
+        mpeg2_host_missing=true;
+    }
+#endif
     lj.sc.clientRefreshRateX100 = plat_display_refresh_x100();
     lj.sc.colorSpace = video_colorspace(cfg.width, cfg.height);
     lj.sc.colorRange = COLOR_RANGE_LIMITED;
@@ -2708,7 +3125,14 @@ static bool stream_once(int app_id, const char *app_title)
         cl_log("[RESOLUTION] stage=host_launch requested=%dx%d@%d error=%s\n",
                cfg.width, cfg.height, cfg.fps, gs_error());
         plat_diagnostics_flush();
-        message(ICON_ERROR, gs_error_kind()==GS_ERROR_PERMISSION?"Permission required":gs_error_kind()==GS_ERROR_APP_MISSING?"Game no longer available":"Couldn't start the app",!server_ok && server_error[0]?server_error:gs_error());
+        enum gs_error_code error=gs_error_kind();
+        connection_note("LAUNCHING_APP",error==GS_ERROR_PERMISSION?"APP_LAUNCH_PERMISSION":
+            error==GS_ERROR_APP_MISSING?"APP_MISSING":error==GS_ERROR_PAIRING?"PAIRING_REQUIRED":"APP_LAUNCH_FAILED");
+        connection_alert(error==GS_ERROR_APP_MISSING?"Game no longer available":"Couldn't start the app",
+            error==GS_ERROR_PERMISSION?"Enable Launch Apps for this console on your PC.":
+            error==GS_ERROR_PAIRING?"Pair this console on the PC before starting an app.":
+            "Check whether the app started on your PC. Reopen Library before trying again.",
+            !server_ok && server_error[0]?server_error:gs_error());
         return false;
     }
 
@@ -2726,6 +3150,11 @@ static bool stream_once(int app_id, const char *app_title)
     /* R50 R4: lock full normative H.264 deblocking (fast_decode=0) to prevent green
      * reference drift and macroblocking even if an older moonlight.ini saved fast_decode=1. */
     vo.fast_decode = false;
+    vo.mpeg2_vmx=cfg.mpeg2_vmx;
+    vo.h264_cpu_opt=cfg.h264_cpu_opt;
+    vo.mpeg2_threads=cfg.mpeg2_threads;
+    vo.mpeg2_jobs=cfg.mpeg2_jobs;
+    vo.shared_video_frames=cfg.shared_video_frames;
     vo.decoder_backend = cfg.decoder_backend;
     if (vo.decoder_backend == VIDEO_DECODER_SYSTEM_GPU) vo.decoder_backend = VIDEO_DECODER_FFMPEG;
     vo.renderer = cfg.renderer;
@@ -2759,8 +3188,16 @@ static bool stream_once(int app_id, const char *app_title)
     snprintf(vo.host_name,sizeof(vo.host_name),"%s",host_display_name());
     vo.color_space = lj.sc.colorSpace;
     perf_request_fps(PERF_FPS_VIDEO_OPTIONS,vo.target_fps,0);
+
+#ifdef _XBOX
+    plat_prepare_video();
+#endif
     video_set_options(&vo);
     video_init_callbacks(&dr);
+#ifdef _XBOX
+    launch_decoder_setup=dr.setup;dr.setup=connection_decoder_setup;
+    plat_atomic_store(&launch_handoff_failed,0);
+#endif
     audio_init_callbacks(&ar);
 
     bool retro_240p_session = config_is_crt_retro(&cfg);
@@ -2822,6 +3259,7 @@ static bool stream_once(int app_id, const char *app_title)
 
     connection_terminated = false;
     termination_error = 0;
+    connection_stage = 0;
     ui_suspended = false;
     snprintf(stage_text, sizeof(stage_text), "Connecting...");
     cj.sc = &lj.sc;
@@ -2844,14 +3282,32 @@ static bool stream_once(int app_id, const char *app_title)
         launch_end();
 #endif
         ui_suspended=false;
-        if(task_timed_out)message(ICON_ERROR,"Connection timed out","Stream negotiation exceeded the time limit. Check the PC and try again.");
+        if(task_timed_out) {
+            connection_note("STREAM_SETUP",connection_stage==STAGE_RTSP_HANDSHAKE?"RTSP_TIMEOUT":"STREAM_SETUP_TIMEOUT");
+            connection_alert("Connection timed out","The app started, but the stream did not connect in time. Check the streaming software on your PC.",stage_text);
+        }
         return false;
     }
 #ifdef _XBOX
-    if(cj.ret!=0 && !launch_cancelled() && lj.sc.audioConfiguration==AUDIO_CONFIGURATION_51_SURROUND) {
+    if (cj.ret!=0 && !launch_cancelled() &&
+        (lj.sc.supportedVideoFormats & VIDEO_FORMAT_MPEG2) &&
+        (server.info.serverCodecModeSupport & SCM_MPEG2) &&
+        (failed_connection_stage==STAGE_RTSP_HANDSHAKE || failed_connection_stage==STAGE_VIDEO_STREAM_START)) {
+        cl_log("[NET] MPEG-2 attempt failed; retrying H.264\n");
+        lj.sc.supportedVideoFormats=VIDEO_FORMAT_H264;
+        ui_suspended=false;plat_atomic_store(&launch_handoff,0);
+        launch_retry();
+        launch_present();
+        connection_terminated=false;termination_error=0;
+        task_interrupt_transport=true;task_limit_ms=HOST_NEGOTIATION_MS;
+        run_task(connect_task,&cj,draw_connecting,title);task_interrupt_transport=false;
+    }
+    if(cj.ret!=0 && !task_was_cancelled && !task_timed_out && !launch_cancelled() && lj.sc.audioConfiguration==AUDIO_CONFIGURATION_51_SURROUND) {
         /* LiStartConnection unwinds failed initialization before returning. Retry once
          * with stereo, keeping the user's saved surround preference for future sessions. */
         ui_suspended=false;plat_atomic_store(&launch_handoff,0);
+        plat_atomic_store(&launch_handoff_failed,0);
+        connection_stage=0;
         /* Keep the owned atlas/art and visual clock through the stereo retry. */
         launch_retry();
         launch_present();
@@ -2870,7 +3326,10 @@ static bool stream_once(int app_id, const char *app_title)
         launch_end();
 #endif
         ui_suspended=false;
-        if(task_timed_out)message(ICON_ERROR,"Connection timed out","Stream negotiation exceeded the time limit. Check the PC and try again.");
+        if(task_timed_out) {
+            connection_note("STREAM_SETUP",connection_stage==STAGE_RTSP_HANDSHAKE?"RTSP_TIMEOUT":"STREAM_SETUP_TIMEOUT");
+            connection_alert("Connection timed out","The app started, but the stream did not connect in time. Check the streaming software on your PC.",stage_text);
+        }
         return false;
     }
     if (cj.ret != 0) {
@@ -2885,9 +3344,8 @@ static bool stream_once(int app_id, const char *app_title)
         cl_log("[RESOLUTION] stage=stream_connect requested=%dx%d@%d stage_text=%s\n",
                cfg.width, cfg.height, cfg.fps, stage_text);
         plat_diagnostics_flush();
-        snprintf(msg, sizeof(msg), ui_translate("%s\n\nCheck that UDP ports 47998-48010 aren't blocked by the PC's firewall."),
-                 stage_text);
-        message(ICON_ERROR, "Couldn't connect", msg);
+        connection_note("STREAM_SETUP",connection_stage==STAGE_RTSP_HANDSHAKE?"RTSP_FAILED":"STREAM_SETUP_FAILED");
+        connection_alert("Couldn't connect","The app started, but the stream could not connect. Check your PC's streaming software and firewall.",stage_text);
         return false;
     }
 
@@ -3062,7 +3520,7 @@ static bool stream_once(int app_id, const char *app_title)
     LiStopConnection();
     if(retro_240p_entered)plat_crt_240p_exit();
     cl_log("[UX] teardown input_ms=%u transport_ms=%u total_ms=%u\n",teardown_input_ms,plat_now_ms()-transport_stop_started,plat_now_ms()-teardown_started);
-    plat_log("[STREAM] Moonlight session terminated; video, audio and decoder stopped\n");
+    plat_log("[STREAM] Moonlight session terminated; video, audio and decoder stopped\n");plat_milestone_report("stream_end");
 #ifdef _XBOX
     /* Final counters include work completed while transport workers drained.
      * Keep the earlier snapshot if teardown itself never returns. */
@@ -3093,7 +3551,11 @@ static bool stream_once(int app_id, const char *app_title)
     record_session(app_id,app_title,elapsed);
 #ifdef _XBOX
     if(cfg.diagnostic_log && cfg.stats_overlay)plat_archive_session_reports();
-    if(launch_timed_out){message(ICON_ERROR,"No usable video","The opening timed out without usable video. Check the PC and reconnect.");stream_return_home=true;return false;}
+    if(launch_timed_out){
+        connection_note("WAITING_FIRST_FRAME","FIRST_FRAME_TIMEOUT");
+        connection_alert("No usable video","The stream connected, but no picture arrived. Check the PC and reconnect.","FIRST_FRAME_TIMEOUT");
+        stream_return_home=true;return false;
+    }
 #endif
     if(video_error!=VIDEO_STREAM_OK) {
         struct video_stats evs;video_get_stats(&evs);
@@ -3105,6 +3567,8 @@ static bool stream_once(int app_id, const char *app_title)
         stream_return_home=true;
         return false;
     }
+    if(connection_terminated && termination_error!=ML_ERROR_GRACEFUL_TERMINATION)
+        connection_note("STREAMING","NETWORK_INTERRUPTED");
     if(adapt_reason)message(ICON_INFO,"Next-session recommendation",adaptive_stream_advice(adapt_reason));
     if(watchdog_reconnect) {
         /* Teardown is complete. Reconnect only after explicit controller approval. */
@@ -3187,12 +3651,15 @@ static bool prepare_selected_app(int app_id)
         refresh_server();
         if(task_was_cancelled || !server_ok || !server.paired)return false;
     }
-    struct switch_job job;memset(&job,0,sizeof(job));job.host=server;
-    job.previous_app=server.current_game;job.target_app=app_id;
-    job.host.rtsp_session_url=NULL;job.host.info.rtspSessionUrl=NULL;
-    job.host.info.address=job.host.address;job.host.info.serverInfoAppVersion=job.host.app_version;
-    job.host.info.serverInfoGfeVersion=job.host.gfe_version;
-    if(server.current_game && server.current_game!=app_id) {
+    bool switching=server.current_game && server.current_game!=app_id;
+    if(!switching && !aurora_direct_active) {
+        /* The selection already came from this host's Library/Home. gs_launch
+         * rechecks the paired host and running app immediately before Play. */
+        cl_log("[UX] preflight app=%d total_ms=%u switched=0 ok=1\n",
+            app_id,plat_now_ms()-validation_started);
+        return true;
+    }
+    if(switching) {
         int choice=0;
         for(;;) {
             ui_draw_switch_confirm(choice);ui_present();int key=wait_button();
@@ -3201,8 +3668,13 @@ static bool prepare_selected_app(int app_id)
             if(key&(RIGHT_FLAG|DOWN_FLAG))choice=1;
             if(key&A_FLAG){if(!choice)return false;break;}
         }
-        job.confirmed=true;
     }
+    struct switch_job job;memset(&job,0,sizeof(job));job.host=server;
+    job.previous_app=server.current_game;job.target_app=app_id;
+    job.host.rtsp_session_url=NULL;job.host.info.rtspSessionUrl=NULL;
+    job.host.info.address=job.host.address;job.host.info.serverInfoAppVersion=job.host.app_version;
+    job.host.info.serverInfoGfeVersion=job.host.gfe_version;
+    job.confirmed=switching;
     run_busy(job.confirmed?"Switching application":"Checking application",
         job.confirmed?"Waiting for the PC to end the previous session.":"Validating the app on the selected PC.",switch_task,&job);
     bool ok=job.ok && !task_was_cancelled && !task_timed_out && !task_start_failed &&
@@ -3213,26 +3685,12 @@ static bool prepare_selected_app(int app_id)
     gs_server_free(&job.host);return ok;
 }
 #ifdef _XBOX
-static void offer_stream_environment(void)
+static void log_stream_environment(void)
 {
     int link=plat_network_link();char info[256],mode[160];
     plat_display_info(mode,sizeof(mode));
     snprintf(info,sizeof(info),"[ENV] console_link=%s; host_path=unknown; physical=%s; crt_output_status=%d\n",
         console_link_name(link),mode,plat_crt_output_status());plat_log(info);
-    if(link==CONSOLE_LINK_WIRELESS && config_video_preset(&cfg)!=CONFIG_PROFILE_WIRELESS) {
-        struct ui_setting rows[]={
-            {"Keep current profile","Selected","No saved settings will change."},
-            {"Wireless Stable","480p60 / 4 Mbps","Use for this session: 480p60 at 4 Mbps, 768-byte packets and full H.264 deblocking."}};
-        int choice=0;
-        for(;;) {
-            const int kinds[]={UI_OPTION_ACTION,UI_OPTION_ACTION};
-            ui_draw_settings_options("Wireless Xbox link",rows,kinds,2,choice);ui_present();int key=wait_button();
-            if(key&B_FLAG)break;
-            if(key&(UP_FLAG|DOWN_FLAG))choice=!choice;
-            if(key&A_FLAG){if(choice)config_select_factory(&cfg,CONFIG_PROFILE_WIRELESS);break;}
-        }
-    }
-
 }
 #endif
 static bool prepare_retro_240p_session(void)
@@ -3263,6 +3721,8 @@ static bool prepare_retro_240p_session(void)
 
 static void stream(int app_id, const char *app_title)
 {
+    plat_milestone(MS_STREAM_REQUESTED);
+    /* Background pixels stay alive: queued/borrowed UI frames may still reference them. */
     stream_return_home=false;
     /* Reject an unavailable explicit backend before preflight can switch or
      * launch a host app. No partial decoder or GPU queue exists to unwind. */
@@ -3273,6 +3733,7 @@ static void stream(int app_id, const char *app_title)
     }
     cl_log("[DECODER] requested=%s active=%s system_gpu_compiled=0\n",
            video_decoder_key(cfg.decoder_backend),video_decoder_key(decoder));
+    if(!require_identity())return;
     char selected_title[64];history_text(selected_title,sizeof(selected_title),app_title);
 #ifdef _XBOX
     launch_selected_begin(app_id,selected_title);
@@ -3295,7 +3756,7 @@ static void stream(int app_id, const char *app_title)
         }
     }
 #ifdef _XBOX
-    offer_stream_environment();
+    log_stream_environment();
     if(launch_active() && strcmp(launch_identity,host_key()))launch_set_wait(launch_selected_delay(app_id,selected_title));
     /* Pairing may have upgraded the stable host key before profile lookup.
      * Update only the existing text atlas if the effective profile changed. */
@@ -3321,6 +3782,7 @@ static void stream(int app_id, const char *app_title)
     }
 #ifdef _XBOX
     update_service_set_streaming(false);
+    if(mpeg2_host_missing){mpeg2_host_missing=false;ui_toast_show(UI_TOAST_WARN,"This PC has no MPEG-2 support. H.264 was used.",plat_now_ms(),5000u);}
 #endif
     cfg=requested; /* adaptation never overwrites the saved/manual preference */
     if(!aurora_direct_active)remember_played_art(app_id);
@@ -3338,9 +3800,6 @@ static void stream(int app_id, const char *app_title)
 }
 
 #ifdef _XBOX
-struct identity_job { bool ok; };
-static void *identity_task(void *arg);
-static void draw_splash_task(void *ctx,uint32_t t);
 static bool aurora_direct_choice(const char *reason)
 {
     struct ui_setting rows[]={
@@ -3393,14 +3852,11 @@ static bool aurora_direct_execute(void)
     plat_diagnostics_configure(cfg.diagnostic_log);ui_set_exit_shortcut(cfg.quit_combo);
     perf_begin(cfg.diagnostic_log || cfg.stats_overlay);
     ui_draw_splash("Connecting to Gaming PC...",plat_now_ms());ui_present();
-    plat_direct_launch_stage("crypto init begin");
-    if(!crypto_init()){cfg=before;return aurora_direct_choice("Crypto init failed");}
-    struct identity_job ij;ij.ok=false;
-    run_task(identity_task,&ij,draw_splash_task,(void*)"Preparing this console's client certificate...");
-    have_identity=ij.ok;
-    if(!have_identity){cfg=before;return aurora_direct_choice("Pairing certificate unavailable");}
+    if(!require_identity()){
+        cfg=before;
+        return aurora_direct_choice(task_was_cancelled?"Direct Launch cancelled":"Client certificate unavailable");
+    }
     plat_direct_launch_stage("client identity ready");
-    gs_init(&identity);
     plat_log("[Aurora] host selected; launching stream\n");
     plat_prepare_video();
     plat_direct_launch_stage("stream begin");
@@ -3632,6 +4088,11 @@ static void *applist_task(void *arg)
     uint32_t begun=plat_now_ms();plat_log("[NET] app list start\n");
     task_state(HOST_FETCHING_APPS);job->host.cancel=&task_cancel;
     job->count=gs_applist(&job->host,job->apps,MAX_APPS);
+    if(job->count<0 && (gs_error_kind()==GS_ERROR_UNREACHABLE || gs_error_kind()==GS_ERROR_TIMEOUT)) {
+        /* Only this read-only operation is retried. B interrupts the backoff. */
+        for(int i=0;i<15 && !plat_atomic_load(&task_cancel);i++)plat_sleep_ms(10);
+        if(!plat_atomic_load(&task_cancel))job->count=gs_applist(&job->host,job->apps,MAX_APPS);
+    }
     cl_log("[NET] app list done %u ms (apps=%d)\n",plat_now_ms()-begun,job->count);return NULL;
 }
 /* History persists the optional UUID itself, so retries after storage errors
@@ -3666,7 +4127,7 @@ static void artwork_refresh_apps(const char *title,int *count)
     struct artwork_metadata_job job;memset(&job,0,sizeof(job));job.host=server;job.count=-1;
     char key[96];snprintf(key,sizeof(key),"%s",host_key());unsigned context=art_context;
     run_busy(title,NULL,applist_task,&job);*count=-1;
-    if(task_was_cancelled || context!=art_context || strcmp(key,host_key()))return;
+    if(task_was_cancelled || task_timed_out || context!=art_context || strcmp(key,host_key()))return;
     if(job.count<0){app_cache.valid=false;return;}
     /* Only the menu publishes metadata/views. Same-host refresh retains artwork,
      * cooldowns and outstanding immutable requests; only host changes cancel them. */
@@ -3787,7 +4248,8 @@ static void artwork_cache_menu(void)
 #ifdef _XBOX
 static bool fe_bridge_edit_name(const char *title,const char *subtitle,char *buf,int cap)
 {
-    return run_smart_keyboard(SK_MODE_TEXT,buf,cap,title,subtitle);
+    /* FATX names are ASCII: start on QWERTY even with a Russian interface. */
+    return run_smart_keyboard_ex(SK_MODE_TEXT,buf,cap,title,subtitle,true);
 }
 static void fe_bridge_save_settings(const struct fe_settings *s)
 {
@@ -3822,7 +4284,7 @@ static int fe_bridge_wait_button(void)
         else if(!rt_last || (uint32_t)(now-rt_last)>=180u){trig|=FE_KEY_RT;rt_last=now?now:1;}
         if(trig)return trig;
 #ifdef _XBOX
-        if(gfx_ui_present_pending() || ui_focus_tick(now) || ui_transition_active())ui_present();
+        if(ui_focus_tick(now) || gfx_ui_present_pending())ui_present();
 #endif
         plat_sleep_ms(10);
     }
@@ -3973,6 +4435,7 @@ static void choose_wallpaper(void)
     if(!storage_write("home-wallpaper.png",encoded,bytes)) {
         free(pixels);free(encoded);message(ICON_ERROR,"Wallpaper not saved","Previous wallpaper preserved. Check storage availability.");return;
     }
+    wallpaper_load_discard();
     ui_home_set_user_wallpaper(pixels,width,height);free(pixels);free(encoded);
     cfg.ui_background=3;
     if(!config_save(&cfg))message(ICON_ERROR,"Settings not saved","Wallpaper saved; the background selection could not be saved.");
@@ -4318,8 +4781,11 @@ static void draw_apps(int sel,int filter,const int *map,const bool *favs,int cou
     for(int i=0;i<count;i++) {int index=map[i];views[i].name=apps[index].name;views[i].art=app_art[index];
         views[i].generation=art_generation[index];
         views[i].running=server.current_game==apps[index].id;
-        views[i].favorite=favs?favs[i]:library_favorite_has(&favorites,host_key(),apps[index].id);}
-    char title[100];snprintf(title,sizeof(title),"%s%s%s",ui_translate(filters[filter]),library_query[0]?" / ":"",library_query);ui_draw_library(&h,views,count,sel,title);ui_focus_tick(plat_now_ms());ui_present();
+        views[i].favorite=favs?favs[i]:library_favorite_has(&favorites,host_key(),apps[index].id);
+        views[i].detail=game_profile_label(apps[index].id);}
+    char title[100];snprintf(title,sizeof(title),"%s%s%s",ui_translate(filters[filter]),library_query[0]?" / ":"",library_query);uint32_t d0=plat_now_ms();ui_draw_library(&h,views,count,sel,title);uint32_t d1=plat_now_ms();ui_focus_tick(d1);ui_present();
+    {uint32_t d2=plat_now_ms();static unsigned frames;frames++;
+     if(d2-d0>=40u || frames<=2){char l[112];snprintf(l,sizeof(l),"[LIBRARY] frame=%u draw=%u ms present=%u ms\n",frames,(unsigned)(d1-d0),(unsigned)(d2-d1));plat_log(l);}}
 }
 
 static void stop_art_loader(plat_thread **loader)
@@ -4502,16 +4968,29 @@ static void app_menu(void)
     }
 #endif
     else {artwork_refresh_apps(title,&count);}
-    if(count<0) {if(!task_was_cancelled)message(ICON_ERROR,gs_error_kind()==GS_ERROR_PERMISSION?"Permission required":"Couldn't load the app list",gs_error());return;}
-    app_count=count;for(int i=0;i<app_count;i++)if(apps[i].id==server.current_game)sel=i;
+    if(count<0) {
+        if(!task_was_cancelled) {
+            enum gs_error_code error=gs_error_kind();
+            connection_note("LOADING_APPS",error==GS_ERROR_TIMEOUT?"APP_LIST_TIMEOUT":
+                error==GS_ERROR_PERMISSION?"APP_LIST_PERMISSION":"APP_LIST_FAILED");
+            connection_alert("Couldn't load the app list",error==GS_ERROR_PERMISSION?
+                "Enable List Apps for this console on your PC.":"Check that the streaming software is running on your PC, then reopen Library.",gs_error());
+        }
+        return;
+    }
+    /* Initial focus: the running game, resolved through map[] once it is built. */
+    app_count=count;restore_id=server.current_game;bool map_built=false;
     cl_log("[UX] library list_ms=%u count=%d ram_clock=%u disk_hits=%u\n",plat_now_ms()-library_started,count,art_cache.clock,art_disk_hits);
+    cl_log("[LIBRARY] enter_ms=%u\n",plat_now_ms()-library_started);
     art_pause(false);art_loader_start();
     bool map_dirty=true,view_dirty=true;
     int art_last_sel=-1,art_last_count=-1,art_last_ver=-1;uint32_t art_last_ms=0;
     for(;;) {
         art_drain();
         if(map_dirty){
-            count=library_map(filter,map);
+            /* map[] is uninitialised until the first library_map(): never read it before. */
+            if(map_built && !restore_id && count>0 && sel>=0 && sel<count)restore_id=apps[map[sel]].id; /* keep focus on the same app */
+            count=library_map(filter,map);map_built=true;
             if(restore_id){for(int i=0;i<count;i++)if(apps[map[i]].id==restore_id){sel=i;break;}restore_id=0;}
             if(sel>=count)sel=count?count-1:0;
             for(int i=0;i<count;i++)fav_cache[i]=library_favorite_has(&favorites,host_key(),apps[map[i]].id);
@@ -4542,7 +5021,7 @@ static void app_menu(void)
             draw_apps(sel,filter,map,fav_cache,count);
         }
         int key=input_menu_pressed();if(!key) {
-            bool idle_anim=!drew && (ui_focus_tick(now) || ui_transition_active()
+            bool idle_anim=!drew && (ui_focus_tick(now)
 #ifdef _XBOX
                 || gfx_ui_present_pending()
 #endif
@@ -4565,15 +5044,14 @@ static void app_menu(void)
             count=refreshed;
             app_count=count;art_pause(false);art_loader_start();map_dirty=true;view_dirty=true;continue;
         }
-        if(count) {
+        unsigned acts=ui_library_actions(count); /* the footer reads the same mask */
+        if(acts&UI_ACT_MOVE) {
             int prev_sel=sel;
-            if((key&LEFT_FLAG) && sel>0)sel--;if((key&RIGHT_FLAG) && sel<count-1)sel++;
-            if(key&UP_FLAG){sel-=5;if(sel<0)sel=0;}
-            if(key&DOWN_FLAG){sel+=5;if(sel>=count)sel=count-1;}
+            sel=ui_library_navigate(sel,count,(key&LEFT_FLAG)?-1:(key&RIGHT_FLAG)?1:0,(key&UP_FLAG)?-1:(key&DOWN_FLAG)?1:0);
             if(sel!=prev_sel)view_dirty=true;
             int index=map[sel];
-            bool play=(key&A_FLAG)!=0;
-            if(key&X_FLAG) {
+            bool play=(acts&UI_ACT_PLAY) && (key&A_FLAG)!=0;
+            if((acts&UI_ACT_DETAILS) && (key&X_FLAG)) {
                 play=app_details(index);
                 if(!play && navigation_pending<0) {
                     art_pause(false);art_loader_start();
@@ -4591,6 +5069,12 @@ static void app_menu(void)
             }
         }
     }
+    {uint32_t lookups=art_memory_hits+art_disk_hits+art_downloads+art_failures;
+     struct ui_memory_info mem;ui_draw_memory(&mem);
+     cl_log("[LIBRARY] layout=%d apps=%d art_hit_rate=%u%% (ram=%u disk=%u net=%u fail=%u) cover_gpu_kb=%u gpu_kb=%u draw_calls=%u\n",
+         ui_get_library_layout(),app_count,lookups?(art_memory_hits+art_disk_hits)*100u/lookups:0u,art_memory_hits,art_disk_hits,art_downloads,art_failures,
+         mem.cover_gpu_bytes/1024u,mem.gpu_bytes/1024u,mem.draw_calls);}
+    log_present_stats("library");
     if(cfg.diagnostic_log){struct ui_memory_info memory;ui_draw_memory(&memory);
         cl_log("[ART] stage=gallery-exit ram_hits=%u disk_hits=%u downloads=%u failures=%u stale_used=%u fade_starts=%u fade_reuses=%u\n",art_memory_hits,art_disk_hits,art_downloads,art_failures,art_stale_used,memory.cover_fade_starts,memory.cover_fade_reuses);}
     art_pause(false);
@@ -4800,6 +5284,7 @@ static bool wake_host(void)
     struct wake_job job;memset(&job,0,sizeof(job));job.host=hosts.hosts[index];
     unsigned char mac[6];
     if(!wake_mac(job.host.mac,mac)){message(ICON_INFO,"Wake PC","Set a valid host MAC first.");return false;}
+    if(!require_identity())return false;
     plat_thread *thread=plat_thread_start(wake_task,&job);
     if(!thread){message(ICON_ERROR,"Wake PC","Could not start the wake worker.");return false;}
     while(!plat_atomic_load(&job.done)) {
@@ -4844,13 +5329,201 @@ static void edit_host_mac(void)
         }
     }
 }
+static bool repair_selected_connection(void)
+{
+    if(!cfg.host_uuid[0])return false;
+    const struct ui_setting choices[]={
+        {"Cancel","Back",NULL},
+        {"Trust this PC again","Confirm","Continue only if you recognize this PC and recently changed its streaming software or certificate."}
+    };
+    int choice=0;
+    for(;;) {
+        ui_draw_settings_page("Repair connection",choices,2,choice);ui_present();
+        int key=wait_button();
+        if(key&B_FLAG)return false;
+        if(key&(UP_FLAG|DOWN_FLAG))choice=!choice;
+        if(!(key&A_FLAG))continue;
+        if(!choice)return false;
+        discovery_pause();
+        if(!gs_reset_saved_peer(cfg.host_uuid)) {
+            message(ICON_ERROR,"Couldn't save changes","Check the console's storage and try again.");
+            return false;
+        }
+        server_ok=false;server.peer_known=false;server.paired=false;
+        return true;
+    }
+}
+
+static void pairing_help(void)
+{
+    message(ICON_INFO,"Pairing help",
+        "Open the PIN page on your PC. If the PC requires removing an old pairing, remove only the entry for this console.");
+}
+
+static void controller_diagnosis_menu(void)
+{
+    bool captured=false;
+    int previous=-1,selected=1;
+    bool redraw=true;
+    const char *queued="Unknown";
+#ifdef _XBOX
+    if(input_gamepad_submission_seen())queued="Queued in last stream";
+#endif
+    for(;;) {
+        struct pad pads[MAX_PADS]={0};
+        int mask=input_poll(pads);
+        bool active=false;
+        for(int i=0;i<MAX_PADS;i++)if(mask&(1<<i)) {
+            const struct pad *p=pads+i;
+            if(p->buttons || p->lt>40 || p->rt>40 || abs(p->lx)>10000 ||
+                abs(p->ly)>10000 || abs(p->rx)>10000 || abs(p->ry)>10000)active=true;
+        }
+        bool changed=previous!=mask || (active && !captured);
+        captured=captured || active;
+        previous=mask;
+        if(changed || redraw) {
+            redraw=false;
+            const char *permission=!server_ok || !server.metadata.caps.permissions?"Unknown":
+                server.metadata.caps.permission_mask&GS_PERM_CONTROLLER?"Allowed":"Denied";
+            const struct ui_setting rows[]={
+                {"Xbox controller",mask?"Detected":"Unknown","Connect a controller to the console."},
+                {"Local input",captured?"Captured":"Waiting","Move a stick or press a button."},
+                {"Gamepad messages",queued,"Queued messages show what MoonX360 submitted for transport."},
+                {"Host permission",permission,"Check Controller Input permission for this console on the PC."},
+                {"Host gamepad","Unknown","While streaming, open joy.cpl on the PC and check for input. Check the PC streaming software's controller settings."},
+                {"Game recognition","Unknown","Test a controller-enabled game during a stream."},
+                {"PC controller setup","Unknown","On Windows, check the host's troubleshooting page for the required virtual controller driver, such as ViGEmBus."}
+            };
+            const int info[]={UI_OPTION_INFO,UI_OPTION_INFO,UI_OPTION_INFO,UI_OPTION_INFO,
+                UI_OPTION_INFO,UI_OPTION_INFO,UI_OPTION_INFO};
+            ui_draw_settings_options("Controller diagnostics",rows,info,7,selected);ui_present();
+        }
+        int key=input_menu_pressed();
+        if(key&B_FLAG)return;
+        if(key&(UP_FLAG|DOWN_FLAG)){selected=(selected+((key&UP_FLAG)?6:1))%7;redraw=true;}
+        plat_sleep_ms(16);
+    }
+}
+
+static const char *diagnostic_link(void)
+{
+    int link=plat_network_link();
+    return link==CONSOLE_LINK_WIRELESS?"Wi-Fi":link==CONSOLE_LINK_WIRED?"Ethernet":"Unknown";
+}
+
+static void connection_export(void)
+{
+    char report[2048];
+    unsigned first=connection_event_next>8?connection_event_next-8:0;
+    unsigned build=0;
+#ifdef MOONX_BUILD_ID
+    build=MOONX_BUILD_ID;
+#endif
+    char version[32]="unknown";
+    const char *software=server_ok?server.metadata.software_version:"";
+    size_t vn=strspn(software,"v0123456789.-");
+    if(vn && !software[vn] && vn<sizeof(version))memcpy(version,software,vn+1);
+    int n=snprintf(report,sizeof(report),
+        "MoonX360 " MOONX_VERSION "\nbuild=%u\nlink=%s\nhost_software=%s\nhost_version=%s\n"
+        "paired=%s\nhost_certificate=%s\ncodec_capability_mask=%d\nrecent_connection_events:\n",
+        build,diagnostic_link(),server_ok?gs_host_type_name(server.metadata.type):"Unknown",version,
+        server_ok?(server.paired?"yes":"no"):"unknown",
+        server_ok?(server.peer_known?"matched":"unknown"):"unknown",
+        server_ok?server.codec_mode_support:0);
+    if(n<0 || (size_t)n>=sizeof(report))return;
+    size_t used=(size_t)n;
+    for(unsigned i=first;i!=connection_event_next;i++) {
+        const struct connection_event *e=connection_events+(i%8);
+        n=snprintf(report+used,sizeof(report)-used,"%s %s http=%d request_ms=%u\n",
+            e->stage,e->code,e->http_status,e->request_ms);
+        if(n<0 || (size_t)n>=sizeof(report)-used)break;
+        used+=(size_t)n;
+    }
+    if(storage_write("connection-support.txt",report,used))
+        message(ICON_CHECK,"Support report saved","Find connection-support.txt in the MoonX360 moonlight folder.");
+    else message(ICON_ERROR,"Couldn't save the support report","Check the console's storage and try again.");
+}
+
 static void connection_diagnosis_menu(void)
 {
-    struct ui_setting rows[]={{"Host",cfg.host,"Selected network address."},
-        {"Availability",server_ok?"Online":"Offline",feature_diagnosis(server_error[0]?server_error:gs_error(),server_ok,server_ok && server.paired)},
-        {"Pairing",server_ok && server.paired?"Paired":"Pairing required","This diagnosis does not change host configuration or permissions."}};
-    ui_draw_settings_page("Connection diagnosis",rows,3,1);ui_present();while(!(wait_button()&(A_FLAG|B_FLAG))){}
+    int selected=0;
+    discovery_pause();
+    for(;;) {
+        char services[48],technical[128];
+        if(server_ok)snprintf(services,sizeof(services),"%u / %u",(unsigned)server.http_port,(unsigned)server.https_port);
+        else snprintf(services,sizeof(services),"%s",ui_translate("Unknown"));
+        snprintf(technical,sizeof(technical),"%s",ui_translate("Unknown"));
+        if(connection_event_next) {
+            const struct connection_event *e=connection_events+((connection_event_next-1)%8);
+            snprintf(technical,sizeof(technical),"%s / %s / HTTP %d / %u ms",
+                e->stage,e->code,e->http_status,e->request_ms);
+        }
+        const char *ip=plat_console_ip();
+        bool known=ip && strspn(ip,"0123456789.")==strlen(ip) && *ip && strcmp(ip,"0.0.0.0");
+        const struct ui_setting rows[]={
+            {"Check this PC","Run","Check the selected computer and its streaming service."},
+            {"Console network",known?ip:"Unknown",plat_network_link()==CONSOLE_LINK_WIRELESS?
+                "Wi-Fi. If the stream breaks up, try the Wireless Stable profile in Stream settings.":diagnostic_link()},
+            {"Discovery",cfg.mdns_discovery?"Automatic":"Off","Use Computers to find PCs on your network."},
+            {"Host availability",server_ok?"Online":"Unknown","Open the streaming software on your PC and check the network."},
+            {"HTTP / HTTPS",services,"Ports used by the selected PC."},
+            {"Pairing",server_ok?(server.paired?"Paired":"Pairing required"):"Unknown",
+                connection_identity_failed?"This PC's saved certificate could not be verified.":"Pairing is checked by the streaming software on your PC."},
+            {"Library",app_list_cache_valid(&app_cache,host_key(),plat_now_ms())?"Available":"Unknown","Reopen Library to check the current app list."},
+            {"Controller diagnostics","Open","Check your controller and input on the console."},
+            {"Technical details",technical,technical},
+            {"Repair connection",connection_identity_failed?"Confirm":"Unknown","Use this after reinstalling the host or replacing its certificate."},
+            {"Export support report","Save","Save a report to the MoonX360 moonlight folder."},
+            {"Last stream network metrics","Open","View measured network latency and recovery from the last stream."}
+        };
+        const int actions[]={UI_OPTION_ACTION,UI_OPTION_INFO,UI_OPTION_INFO,UI_OPTION_INFO,
+            UI_OPTION_INFO,UI_OPTION_INFO,UI_OPTION_INFO,UI_OPTION_OPEN,UI_OPTION_INFO,
+            UI_OPTION_ACTION,UI_OPTION_ACTION,UI_OPTION_OPEN};
+        const int count=(int)(sizeof(rows)/sizeof(rows[0]));
+        ui_draw_settings_options("Connection diagnostics",rows,actions,count,selected);ui_present();
+        int key=wait_button();
+        if(key&B_FLAG)return;
+        if(key&UP_FLAG)selected=(selected+count-1)%count;
+        if(key&DOWN_FLAG)selected=(selected+1)%count;
+        if(!(key&A_FLAG))continue;
+        if(selected==0 && cfg.host[0]) {
+            refresh_server();
+            connection_note("CHECKING_HOST",server_ok?"OK":task_was_cancelled?"CANCELLED":
+                connection_identity_failed || connection_uuid_changed?"HOST_IDENTITY_CHANGED":"HOST_UNREACHABLE");
+        }
+        if(selected==7)controller_diagnosis_menu();
+        if(selected==9) {
+            if(connection_identity_failed && repair_selected_connection())refresh_server();
+            else if(connection_uuid_changed)
+                message(ICON_INFO,"Repair connection","Choose the intended PC again in Computers after verifying its name and address.");
+        }
+        if(selected==10)connection_export();
+        if(selected==11)network_diagnostics_menu();
+    }
 }
+
+static void connection_alert(const char *title,const char *reason,const char *detail)
+{
+    char technical[256];snprintf(technical,sizeof(technical),"%s",detail?detail:"");
+    const struct ui_setting rows[]={
+        {"Back","Return",reason},
+        {"Connection diagnostics","Open",reason},
+        {"Technical details","View",reason}
+    };
+    int selected=0;
+    for(;;) {
+        ui_draw_settings_page(title,rows,3,selected);ui_present();
+        int key=wait_button();
+        if(key&B_FLAG)return;
+        if(key&UP_FLAG)selected=(selected+2)%3;
+        if(key&DOWN_FLAG)selected=(selected+1)%3;
+        if(!(key&A_FLAG))continue;
+        if(selected==0)return;
+        if(selected==1)connection_diagnosis_menu();
+        if(selected==2)message(ICON_INFO,"Technical details",technical);
+    }
+}
+
 static void manage_host(void)
 {
     int index=selected_host_index();
@@ -4959,7 +5632,8 @@ static void host_options_menu(void)
             {"Refresh host","Check",cfg.host},
             {"Pair with host",server_ok && server.paired?"Paired":"Pairing required","Enter the PIN in Vibepollo or Sunshine."},
             {"Stop app",server.current_game?"Stop on PC":"Not running","Stops the app on the selected PC."},
-            {"Unpair","Remove pairing","Forget this console on this host."},
+            {"Unpair",server_ok && server.paired?"Remove pairing":"Forget host",
+                server_ok && server.paired?"Forget this console on this host.":"PC offline or unpaired: removes the saved PC from this console. Certificates are preserved."},
             {"Wake PC","Send packet","Requires PC firmware, network adapter and power settings that support Wake-on-LAN."},
             {"Host MAC","Edit","Set a valid host MAC first."},
             {"Host settings","Open","Nickname, default host, automatic wake and removal."},
@@ -4978,8 +5652,16 @@ static void host_options_menu(void)
         else if(sel==7)connection_diagnosis_menu();
         else {
             bool ok=false;
-            if(server_ok && server.paired)refresh_server();
-            if(!server_ok || !server.paired) {message(ICON_INFO,"Host unavailable","Connect and pair with this host first.");continue;}
+            /* Discovery already knows an offline PC: forget it at once instead of waiting for a connect timeout. */
+            int saved_index=selected_host_index();
+            bool known_offline=saved_index>=0 && !hosts.hosts[saved_index].online && discovery_round>=2;
+            if(sel==3 && !server_ok && !known_offline){refresh_server();if(task_was_cancelled)continue;}
+            else if(server_ok && server.paired)refresh_server();
+            if(!server_ok || !server.paired) {
+                /* Unpair needs the PC; an offline/unpaired saved PC can still be forgotten locally. */
+                if(sel==3){if(forget_selected_host()){ui_location_restore(location);return;}continue;}
+                message(ICON_INFO,"Host unavailable","Connect and pair with this host first.");continue;
+            }
             run_busy(sel==2?"Quitting app":"Unpairing",NULL,sel==2?quit_task:unpair_task,&ok);
             if(!ok)message(ICON_ERROR,"Host request failed",gs_error());
             refresh_server();
@@ -5049,19 +5731,25 @@ static bool forget_selected_host(void)
 }
 static bool recover_host_ui(void)
 {
-    while(!server_ok && !task_was_cancelled && cfg.host[0]) {
+    while(!server_ok && !task_was_cancelled && !task_start_failed && cfg.host[0]) {
         char title[128];snprintf(title,sizeof(title),ui_translate("%s unavailable"),host_display_name());
-        ui_draw_host_failure(title,server_error[0]?server_error:"We couldn't find this PC on the local network.");ui_present();
+        connection_note("CHECKING_HOST",connection_identity_failed || connection_uuid_changed?
+            "HOST_IDENTITY_CHANGED":"HOST_UNREACHABLE");
+        ui_draw_host_failure(title,connection_identity_failed?
+            "This PC's saved certificate could not be verified. Open diagnostics to repair the connection.":
+            connection_uuid_changed?"This address belongs to a different PC. Check the PC in Computers.":
+            "Check that your PC and console are on the same network and the streaming software is running.");ui_present();
         int key=wait_button();if(key&B_FLAG)return false;
-        if(key&X_FLAG){host_details();continue;}
+        if(key&X_FLAG){connection_diagnosis_menu();continue;}
         if(key&Y_FLAG){if(forget_selected_host())return false;continue;}
         if(key&A_FLAG)refresh_server(); /* A new attempt requires an explicit user action. */
+        if(server_ok)return true;
     }
     return server_ok;
 }
 static void home_connect(bool open_library)
 {
-    if(!cfg.host[0]) {message(ICON_INFO,"Choose a host","Press Y to choose or add a host.");return;}
+    if(!cfg.host[0]) {easy_connect();return;}
 #ifdef _XBOX
     if(open_library && !server_ok) {
         int saved=app_catalog_load(host_key(),apps,MAX_APPS);
@@ -5069,46 +5757,97 @@ static void home_connect(bool open_library)
             art_sync_views();app_menu();return;}
     }
 #endif
+    if(!require_identity())return;
     if(!server_ok){int i=selected_host_index();if(i>=0 && hosts.hosts[i].auto_wake && !wake_host())return;refresh_server();}
     if(!server_ok && !recover_host_ui())return;
-    if(server_ok && !server.paired) {do_pair();if(task_was_cancelled)return;refresh_server();}
+    if(server_ok && !server.paired) {do_pair();if(task_was_cancelled || !server.paired)return;refresh_server();}
     if(server_ok && server.paired) {
         if(server.current_game && !open_library)stream(server.current_game,app_name(server.current_game)?app_name(server.current_game):"Running app");
         else app_menu();
     }
 }
-static void hosts_menu(int page)
+/* Easy Connect: when exactly one PC answered serverinfo during this search,
+ * select it as if A were pressed on it. Waits briefly so a second PC that
+ * answers moments later still produces a choice. Returns its host index or -1. */
+static int easy_connect_auto_row(int advertised_count,bool searching,uint32_t now,uint32_t *single_since)
 {
-    int location=ui_location_enter("Hosts");
+    int found=-1,count=0;
+    for(int i=0;i<hosts.count;i++)if(hosts.hosts[i].online){count++;found=i;}
+    if(count!=1 || (advertised_count && searching)){*single_since=0;return -1;}
+    if(!*single_since)*single_since=now?now:1;
+    if(searching && now-*single_since<1500u)return -1;
+    return found;
+}
+static bool choose_pc(int page,bool guided)
+{
+    int location=ui_location_enter(guided?"Easy Connect":"Hosts");
     int sel=0;bool dirty=true;
+    bool auto_pick=guided;uint32_t single_since=0;
+    struct mdns_candidate advertised[MDNS_MAX];
+    int advertised_count=0;
+    uint32_t next_candidates=0,backdrop_frame=0;
     next_discovery=0;discovery_round=0;next_socket_retry=0;
     for(int i=0;i<32;i++)attempts[i].used=false;
     for(;;) {
-        if(navigation_pending>=0){ui_location_restore(location);return;}
+        if(navigation_pending>=0){discovery_pause();ui_location_restore(location);return false;}
+        if(wallpaper_load_poll())dirty=true;
         if(discovery_tick())dirty=true;
-        if(sel>hosts.count+1)sel=hosts.count+1;
-        if(dirty) {
-            struct ui_setting rows[HOST_CACHE_MAX+2];char names[HOST_CACHE_MAX][96];
+        uint32_t now=plat_now_ms();
+        if(!next_candidates || (int32_t)(now-next_candidates)>=0) {
+            struct mdns_candidate current[MDNS_MAX];
+            int found=cfg.mdns_discovery?mdns_candidates(&dns,current,MDNS_MAX):0;
+            for(int i=0;i<found;) {
+                bool saved=false;
+                for(int j=0;j<hosts.count;j++)if(!strcmp(current[i].ip,hosts.hosts[j].ip) &&
+                    current[i].port==hosts.hosts[j].port)saved=true;
+                if(saved)memmove(current+i,current+i+1,(--found-i)*sizeof(current[0]));
+                else i++;
+            }
+            if(found!=advertised_count || memcmp(advertised,current,found*sizeof(current[0]))) {
+                memcpy(advertised,current,found*sizeof(current[0]));
+                advertised_count=found;
+                dirty=true;
+            }
+            next_candidates=now+250;
+        }
+        if(dirty || (ui_effects_enabled() && hub_background_pending() && now-backdrop_frame>=16u)) {
+            backdrop_frame=now;
+            int total=hosts.count+advertised_count;
+            if(sel>total+1)sel=total+1;
+            struct ui_setting rows[HOST_CACHE_MAX+MDNS_MAX+2];char names[HOST_CACHE_MAX][96];
+            char endpoints[MDNS_MAX][32];
             for(int i=0;i<hosts.count;i++) {
                 const struct cached_host *h=hosts.hosts+i;
                 snprintf(names[i],sizeof(names[i]),"%s%s",i==selected_host_index()?"*  ":"",h->alias[0]?h->alias:h->name[0]?h->name:h->ip);
                 rows[i].label=names[i];rows[i].value=h->online?(h->paired?"Online / Paired":"Online / Unpaired"):"Offline";
                 rows[i].help=h->ip;
             }
-            rows[hosts.count].label="+ Add host manually";rows[hosts.count].value="IPv4";rows[hosts.count].help="Connect using a known IP address";
-            rows[hosts.count+1].label="Host actions";rows[hosts.count+1].value="Open";rows[hosts.count+1].help="Refresh, pair, quit or unpair the active PC";
-            ui_draw_hosts(rows,hosts.count+2,sel,page,cfg.mdns_discovery);ui_present();dirty=false;
+            for(int i=0;i<advertised_count;i++) {
+                snprintf(endpoints[i],sizeof(endpoints[i]),"%s:%u",advertised[i].ip,(unsigned)advertised[i].port);
+                rows[hosts.count+i].label=advertised[i].name[0]?advertised[i].name:endpoints[i];
+                rows[hosts.count+i].value="Discovered";
+                rows[hosts.count+i].help=endpoints[i];
+            }
+            rows[total].label="+ Add host manually";rows[total].value="Open";rows[total].help="A: IP address. X: computer name.";
+            rows[total+1].label=guided?"Connection diagnostics":"Host actions";rows[total+1].value="Open";rows[total+1].help=NULL;
+            ui_draw_hosts(rows,total+2,sel,page,cfg.mdns_discovery);ui_present();dirty=false;
         }
         int key=input_menu_pressed();
+        if(key)auto_pick=false; /* any button: the user drives the list */
+        else if(auto_pick) {
+            bool searching=cfg.mdns_discovery && (discovery_round<3 || (int32_t)(now-next_discovery)<0);
+            int only=easy_connect_auto_row(advertised_count,searching,now,&single_since);
+            if(only>=0){auto_pick=false;sel=only;key=A_FLAG;plat_log("[EASY_CONNECT] auto-selected the only PC found\n");}
+        }
         if(!key){
 #ifdef _XBOX
-            if(gfx_ui_present_pending() || ui_focus_tick(plat_now_ms()) || ui_transition_active())ui_present();
+            if(ui_focus_tick(plat_now_ms()) || gfx_ui_present_pending())ui_present();
 #endif
             plat_sleep_ms(12);continue;
         }
-        if((key&B_FLAG)||tab_key(key,UI_PAGE_COUNT)){ui_location_restore(location);return;}
+        if((key&B_FLAG)||tab_key(key,UI_PAGE_COUNT)){discovery_pause();ui_location_restore(location);return false;}
         if(key&UP_FLAG)sel=sel>0?sel-1:0;
-        if(key&DOWN_FLAG)sel=sel<hosts.count+1?sel+1:sel;
+        if(key&DOWN_FLAG)sel=sel<hosts.count+advertised_count+1?sel+1:sel;
         if(key&Y_FLAG) {
             next_discovery=0;discovery_round=0;next_socket_retry=0;
             for(int i=0;i<32;i++)attempts[i].used=false;
@@ -5117,17 +5856,70 @@ static void hosts_menu(int page)
         if(!(key&(A_FLAG|X_FLAG)))continue;
         discovery_pause();
         if(sel<hosts.count) {
+            if(!(key&X_FLAG) && !require_identity())continue;
             const char *ip=hosts.hosts[sel].ip;
             if(strcmp(cfg.host,ip) || strcmp(cfg.host_uuid,hosts.hosts[sel].uuid)){snprintf(cfg.host,sizeof(cfg.host),"%s",ip);snprintf(cfg.host_uuid,sizeof(cfg.host_uuid),"%s",hosts.hosts[sel].uuid);config_save(&cfg);clear_apps();server_ok=false;}
             if(key&X_FLAG){manage_host();dirty=true;continue;}
             refresh_server();
-            {ui_location_restore(location);return;} /* A selects a PC; Home's A connects/plays directly. */
+            bool proceed=guided && (server_ok || recover_host_ui());
+            ui_location_restore(location);return guided?proceed:server_ok;
         }
-        if(sel==hosts.count) {
-            char ip[64];snprintf(ip,sizeof(ip),"%s",cfg.host);
-            if(edit_ip(ip,sizeof(ip))) {snprintf(cfg.host,sizeof(cfg.host),"%s",ip);cfg.host_uuid[0]=0;config_save(&cfg);clear_apps();refresh_server();{ui_location_restore(location);return;}}
-        } else host_options_menu();
+        int discovered=sel-hosts.count;
+        if(discovered<advertised_count) {
+            if(!require_identity())continue;
+            struct config before=cfg;
+            snprintf(cfg.host,sizeof(cfg.host),"%s",advertised[discovered].ip);cfg.host_uuid[0]=0;
+            server_ok=false;
+            refresh_server_at(advertised[discovered].port,false);
+            if(!server_ok) {
+                cfg=before;
+                if(!task_was_cancelled)connection_alert("PC unavailable",
+                    "Check that your PC and console are on the same network and the streaming software is running.",server_error);
+            }
+            if(server_ok)clear_apps();
+            ui_location_restore(location);return server_ok;
+        }
+        if(discovered==advertised_count) {
+            char address[64];snprintf(address,sizeof(address),"%s",cfg.host);
+            bool entered=false;
+#ifdef _XBOX
+            if(key&X_FLAG)entered=run_smart_keyboard(SK_MODE_TEXT,address,sizeof(address),
+                "Computer name","Enter the PC name shown in Windows or your streaming software.");
+            else
+#endif
+            entered=edit_ip(address,sizeof(address));
+            if(entered && address[0] && require_identity()) {
+                struct config before=cfg;
+                snprintf(cfg.host,sizeof(cfg.host),"%s",address);cfg.host_uuid[0]=0;
+                server_ok=false;
+                refresh_server_at(host_port(address),false);
+                if(!server_ok) {
+                    cfg=before;
+                    if(!task_was_cancelled)connection_alert("PC unavailable",
+                        "Check the computer name or use its IP address.",server_error);
+                } else clear_apps();
+                ui_location_restore(location);return server_ok;
+            }
+        } else if(guided)connection_diagnosis_menu();else host_options_menu();
     }
+}
+
+static void hosts_menu(int page)
+{
+    choose_pc(page,false);
+}
+
+static bool easy_connect_offered;
+static void easy_connect(void)
+{
+    easy_connect_offered=true;
+    if(!choose_pc(UI_HOME,true))return;
+    connection_note("CHECKING_HOST","OK");
+    if(!server.paired) {
+        do_pair();
+        if(task_was_cancelled || !server.paired)return;
+    }
+    app_menu();
 }
 /* Cold network operation: only on host change, newly online host or return
  * from a session. Home never validates a game against another host's library. */
@@ -5168,7 +5960,211 @@ static void home_search(void)
         home_connect(true);
     }
 }
-static void main_menu(void)
+/* ------------------------------------------------------------ Host Hub */
+static int hub_status_of(const struct cached_host *h)
+{
+    int net=plat_network_state();
+    if(net==PLAT_NET_DISCONNECTED)return DS_STATUS_NO_NETWORK;
+    if(net==PLAT_NET_INITIALIZING)return DS_STATUS_CONNECTING;
+    if(probe_thread && !strcmp(probe.ip,h->ip))return DS_STATUS_CONNECTING;
+    if(!h->online)return DS_STATUS_OFFLINE;
+    return h->paired?DS_STATUS_ONLINE:DS_STATUS_PAIRING;
+}
+static const char *hub_host_name(const struct cached_host *h)
+{
+    return h->alias[0]?h->alias:h->name[0]?h->name:h->ip;
+}
+/* Builds hosts + pair card; returns a signature so unchanged lists skip work. */
+static uint32_t hub_build_cards(struct hub_card *cards,int *count)
+{
+    uint32_t sig=2166136261u;int n=0;
+    for(int i=0;i<hosts.count && n<HUB_MAX_CARDS-1;i++) {
+        const struct cached_host *h=hosts.hosts+i;
+        struct hub_card *c=cards+n++;
+        c->key=hub_key(h->uuid[0]?h->uuid:h->ip);c->kind=HUB_CARD_HOST;c->status=hub_status_of(h);
+        c->is_default=h->is_default;c->name=hub_host_name(h);c->detail=h->ip;
+        sig=(sig^(uint32_t)c->key)*16777619u;sig=(sig^(uint32_t)(c->status+1))*16777619u;
+        for(const char *p=c->name;*p;p++)sig=(sig^(unsigned char)*p)*16777619u;
+    }
+    cards[n].key=HUB_PAIR_KEY;cards[n].kind=HUB_CARD_PAIR;cards[n].status=0;cards[n].is_default=false;cards[n].name=NULL;cards[n].detail=NULL;n++;
+    *count=n;return sig^(uint32_t)n;
+}
+static int hub_host_for_key(int key)
+{
+    for(int i=0;i<hosts.count;i++)if(hub_key(hosts.hosts[i].uuid[0]?hosts.hosts[i].uuid:hosts.hosts[i].ip)==key)return i;
+    return -1;
+}
+static void hub_select_host(int index)
+{
+    const struct cached_host *h=hosts.hosts+index;
+    if(strcmp(cfg.host,h->ip) || strcmp(cfg.host_uuid,h->uuid)) {
+        snprintf(cfg.host,sizeof(cfg.host),"%s",h->ip);snprintf(cfg.host_uuid,sizeof(cfg.host_uuid),"%s",h->uuid);
+        config_save(&cfg);clear_apps();server_ok=false;
+    }
+}
+static void hub_restart_discovery(void)
+{
+    next_discovery=0;discovery_round=0;next_socket_retry=0;
+    for(int i=0;i<32;i++)attempts[i].used=false;
+}
+/* Per-visit UI performance summary (prep = CPU command recording). */
+struct hub_perf {uint32_t frames,inputs,prep[256],present[256],cadence[256],latency[64];uint32_t last_present,started;bool reported;};
+static uint32_t hub_pct(uint32_t *v,uint32_t n,int pct)
+{
+    if(!n)return 0;if(n>256)n=256;
+    uint32_t tmp[256];memcpy(tmp,v,n*sizeof(uint32_t));
+    for(uint32_t i=1;i<n;i++){uint32_t x=tmp[i];int j=(int)i-1;while(j>=0 && tmp[j]>x){tmp[j+1]=tmp[j];j--;}tmp[j+1]=x;}
+    uint32_t k=(n*(uint32_t)pct+99)/100;return tmp[k?k-1:0];
+}
+static void hub_perf_report(struct hub_perf *p)
+{
+    if(p->reported || p->frames<30)return;p->reported=true;
+    struct ui_memory_info mem;ui_draw_memory(&mem);
+    uint32_t n=p->frames<256?p->frames:256,li=p->inputs<64?p->inputs:64;
+    cl_log("[HUB] frames=%u prep_us p50=%u p95=%u p99=%u present_us p50=%u p95=%u p99=%u cadence_us p50=%u p95=%u p99=%u max=%u draw_calls=%u batched=%u gpu_kb=%u\n",
+        p->frames,hub_pct(p->prep,n,50),hub_pct(p->prep,n,95),hub_pct(p->prep,n,99),
+        hub_pct(p->present,n,50),hub_pct(p->present,n,95),hub_pct(p->present,n,99),
+        hub_pct(p->cadence,n,50),hub_pct(p->cadence,n,95),hub_pct(p->cadence,n,99),hub_pct(p->cadence,n,100),
+        mem.draw_calls,mem.batched_commands,mem.gpu_bytes/1024u);
+    if(li)cl_log("[HUB] input_to_present_us p50=%u p95=%u max=%u n=%u\n",hub_pct(p->latency,li,50),hub_pct(p->latency,li,95),hub_pct(p->latency,li,100),li);
+    log_present_stats("hub");
+}
+static bool hub_crt_output(void)
+{
+#ifdef _XBOX
+    return plat_crt_output_status()==1;
+#else
+    return false;
+#endif
+}
+static uint32_t hub_return_ms;
+static void host_hub_menu(void)
+{
+    static struct host_hub hub;static bool hub_ready;
+    struct hub_card cards[HUB_MAX_CARDS];int card_count=0;uint32_t card_sig=0;bool have_cards=false;
+    struct hub_view view;memset(&view,0,sizeof(view));
+    struct hub_perf perf;memset(&perf,0,sizeof(perf));
+    char clock_text[8]="";time_t last_minute=-1;uint32_t status_checked=0,pending_input_us=0;
+#ifndef _XBOX
+    uint32_t last_frame_ms=0;
+#endif
+    bool dirty=true;
+#ifdef _XBOX
+    uint32_t home_entered_ms=plat_now_ms();unsigned frames_rendered=0;bool boot_notified=false;
+#endif
+    if(!hub_ready){hub_init(&hub);hub_ready=true;
+        /* First visit: focus the active host (never activates it). */
+        int i=selected_host_index();if(i>=0){hub.focus.key=hub_key(hosts.hosts[i].uuid[0]?hosts.hosts[i].uuid:hosts.hosts[i].ip);}}
+    ui_set_page(UI_HOME);
+    perf.started=plat_now_ms();
+    for(;;) {
+        if(app_exit_pending || cfg.home_layout!=CONFIG_HOME_HOST_HUB){hub_perf_report(&perf);return;}
+        if(wallpaper_load_poll())dirty=true;
+        uint32_t now=plat_now_ms();
+        bool crt_out=hub_crt_output();ui_set_frame_crt(crt_out);
+        struct ui_frame frame;ui_hub_frame(&frame,crt_out);
+        struct ui_motion_policy policy=ui_motion_policy_make(ui_motion_enabled(),ui_effects_enabled());
+        if(navigation_pending>=0) {
+            int page=navigation_pending;navigation_pending=-1;cl_log("[HUB] navigate page=%d\n",page);discovery_pause();
+            if(page==UI_LIBRARY)home_connect(true);
+            else if(page==UI_STREAM){settings_initial_group=SETTINGS_STREAM;settings_menu();}
+            else if(page==UI_SETTINGS)settings_menu();
+            else if(page==UI_PAGE_COUNT){} /* merged: the Hub is the PCs screen */
+            ui_set_page(UI_HOME);dirty=true;next_discovery=0;hub_return_ms=plat_now_ms();
+            if(navigation_pending>=0)continue;
+        }
+        if(discovery_tick())dirty=true;
+        if(now-status_checked>=250u) {
+            status_checked=now;
+            time_t minute=time(NULL)/60;
+            if(minute!=last_minute){last_minute=minute;time_t t=time(NULL);struct tm *lt=localtime(&t);
+                if(lt)snprintf(clock_text,sizeof(clock_text),"%02d:%02d",lt->tm_hour,lt->tm_min);dirty=true;}
+            uint32_t sig=hub_build_cards(cards,&card_count);
+            if(!have_cards || sig!=card_sig){card_sig=sig;have_cards=true;hub_sync(&hub,cards,card_count,&frame,now,&policy);dirty=true;}
+            else hub_build_cards(cards,&card_count); /* names are borrowed: refresh pointers */
+        }
+#ifdef _XBOX
+        if(ui_toast_tick(now))dirty=true;
+        bool repaint=gfx_ui_present_pending();
+#else
+        bool repaint=(hub_background_animating(&policy) || hub_background_pending()) &&
+            (uint32_t)(now-last_frame_ms)>=33u;
+#endif
+        bool animating=hub_tick(&hub,now,&policy);
+        bool pulsing=false;
+        {int s=hub_selected(&hub);if(s>=0 && s<card_count && cards[s].status==DS_STATUS_CONNECTING && policy.motion)pulsing=true;}
+#ifdef _XBOX
+        if(repaint && !dirty && !animating && !pulsing)ui_present();
+#else
+        if(repaint)dirty=true;
+#endif
+        if(dirty || animating || pulsing) {
+#ifndef _XBOX
+            last_frame_ms=now;
+#endif
+            int net=plat_network_state();
+            view.cards=cards;view.count=card_count;view.network_state=net;
+            view.network_text=plat_console_ip();view.clock=clock_text[0]?clock_text:NULL;
+            view.discovering=cfg.mdns_discovery && (probe_thread!=NULL || discovery_round<2);
+            hub_background_attach(&view);
+            uint64_t t0=perf_clock();
+            plat_milestone(MS_MENU_DRAW);
+            ui_draw_host_hub(&hub,&view,cfg.ui_theme,hub_crt_output(),now);
+            uint64_t t1=perf_clock();
+            ui_present();
+            uint64_t t2=perf_clock();
+            if(hub_return_ms){cl_log("[HUB] return_first_frame_ms=%u\n",plat_now_ms()-hub_return_ms);hub_return_ms=0;}
+            plat_milestone(MS_MENU_PRESENTED);if(hosts.count)plat_milestone(MS_HOSTS_SHOWN);
+            uint32_t slot=perf.frames%256u;
+            perf.prep[slot]=(uint32_t)(t1-t0);perf.present[slot]=(uint32_t)(t2-t1);
+            perf.cadence[slot]=perf.last_present?(uint32_t)(t2-perf.last_present):0;perf.last_present=(uint32_t)t2;
+            if(pending_input_us){perf.latency[perf.inputs%64u]=(uint32_t)t2-pending_input_us;perf.inputs++;pending_input_us=0;}
+            perf.frames++;dirty=false;
+            if((uint32_t)(now-perf.started)>=15000u)hub_perf_report(&perf);
+            if(stream_return_home){plat_shutdown_stage("Returned to Moonlight home screen\n");stream_return_home=false;}
+#ifdef _XBOX
+            frames_rendered++;
+#endif
+        }
+#ifdef _XBOX
+        if(!boot_notified && frames_rendered>=1u && (uint32_t)(now-home_entered_ms)>=3000u){boot_notified=true;update_service_notify_healthy();}
+#endif
+        int key=input_menu_pressed();
+        if(!key){plat_sleep_ms(animating||pulsing?2:8);continue;}
+        pending_input_us=(uint32_t)perf_clock();
+        if(tab_key(key,UI_HOME)){dirty=true;continue;}
+        /* Y: stream quality (profile, resolution, FPS, bitrate). View: refresh. */
+        if(key&Y_FLAG){discovery_pause();settings_initial_group=SETTINGS_STREAM;settings_menu();ui_set_page(UI_HOME);dirty=true;next_discovery=0;continue;}
+        if(key&BACK_FLAG){hub_restart_discovery();dirty=true;continue;}
+        struct hub_keys k;memset(&k,0,sizeof(k));
+        k.dx=(key&LEFT_FLAG)?-1:(key&RIGHT_FLAG)?1:0;
+        k.a=(key&A_FLAG)!=0;k.x=(key&X_FLAG)!=0;k.y=(key&Y_FLAG)!=0;k.b=(key&B_FLAG)!=0;
+        int action=hub_input(&hub,k,&frame,now,&policy);
+        dirty=true;
+        if(action==HUB_REFRESH){hub_restart_discovery();continue;}
+        if(action!=HUB_ACTIVATE && action!=HUB_OPTIONS)continue;
+        int key_sel=hub_selected_key(&hub);
+        discovery_pause();
+
+        if(key_sel==HUB_PAIR_KEY) {
+            /* Explicit A on "Pair new PC": enter an address, then pair on confirmation. */
+            char ip[64];snprintf(ip,sizeof(ip),"%s",cfg.host);
+            if(edit_ip(ip,sizeof(ip))) {
+                snprintf(cfg.host,sizeof(cfg.host),"%s",ip);cfg.host_uuid[0]=0;config_save(&cfg);clear_apps();
+                refresh_server();home_connect(false);
+            }
+        } else {
+            int index=hub_host_for_key(key_sel);
+            if(index<0)continue;
+            hub_select_host(index);
+            if(action==HUB_OPTIONS)host_options_menu();
+            else home_connect(false);   /* explicit A: wake/pair/library/resume as needed */
+        }
+        ui_set_page(UI_HOME);hub_restart_discovery();have_cards=false;status_checked=0;
+    }
+}
+
+static void dashboard_menu(void)
 {
     enum { DASH_NAV=4,DASH_RECENT=5,MAX_RECENT=8,MAX_ITEMS=DASH_RECENT+MAX_RECENT+4 };
     int sel=0,n=0,recent_count=0,shortcuts=DASH_NAV;
@@ -5181,15 +6177,16 @@ static void main_menu(void)
     int art_last_sel=-2,art_last_recent=-1,art_last_feat=-1,art_last_ver=-1;uint32_t art_last_ms=0;
     struct ui_host h=host_view();char mode[100]="";struct ui_dashboard dashboard;memset(&dashboard,0,sizeof(dashboard));
 #ifdef _XBOX
-    int last_pads=-1;time_t last_minute=-1;uint32_t status_checked=0;
-    uint32_t home_entered_ms=plat_now_ms();unsigned home_frames_rendered=0;bool boot_notified=false;
+    int last_pads=-1;time_t last_minute=-1;uint32_t status_checked=0;char known_ip[16]="";
+    uint32_t home_entered_ms=plat_now_ms();unsigned home_frames_rendered=0;bool boot_notified=false,first_home_input=false;
     uint32_t upd_rev=0;struct update_status upd_st;update_service_get_status(&upd_st);
     bool upd_toast_avail=false, upd_toast_restored=false;
     uint32_t upd_badge_until_ms=0;
     int upd_badge_seen_state=0, upd_badge_seen_build=-1;
 #endif
     for(;;) {
-        if(app_exit_pending)return;
+        if(app_exit_pending || cfg.home_layout!=CONFIG_HOME_DASHBOARD)return;
+        if(wallpaper_load_poll())data_dirty=true;
         art_drain();
         uint32_t now=plat_now_ms();
         if(!strcmp(library_host,cfg.host) && (sel!=art_last_sel || recent_count!=art_last_recent || featured_id!=art_last_feat || art_last_ver!=art_version || (uint32_t)(now-art_last_ms)>=100u)) {
@@ -5198,7 +6195,7 @@ static void main_menu(void)
         }
         if(seen_art!=art_version)data_dirty=true;
         if(navigation_pending>=0) {
-            int page=navigation_pending;navigation_pending=-1;discovery_pause();
+            int page=navigation_pending;navigation_pending=-1;cl_log("[HUB] navigate page=%d\n",page);discovery_pause();
             if(page==UI_LIBRARY)home_connect(true);
             else if(page==UI_STREAM) {settings_initial_group=SETTINGS_STREAM;settings_menu();}
             else if(page==UI_SETTINGS)settings_menu();
@@ -5209,6 +6206,11 @@ static void main_menu(void)
         if(discovery_tick())data_dirty=true;
 #ifdef _XBOX
         if(now-status_checked>=1000){status_checked=now;
+            const char *current_ip=plat_console_ip();
+            if(strcmp(known_ip,current_ip)) {
+                snprintf(known_ip,sizeof(known_ip),"%s",current_ip);
+                data_dirty=true;next_discovery=0;discovery_round=0;next_socket_retry=0;
+            }
             int pads=input_connected_count();time_t minute=time(NULL)/60;
             if(pads!=last_pads || minute!=last_minute){last_pads=pads;last_minute=minute;data_dirty=true;}}
         if(update_service_poll(&upd_st,&upd_rev)) {
@@ -5248,6 +6250,9 @@ static void main_menu(void)
             int selected_recent=sel>=DASH_RECENT && sel<DASH_RECENT+recent_count?recent_ids[sel-DASH_RECENT]:0;
             bool need_sync=strcmp(library_host,cfg.host)!=0 || (server_ok && !had_server) ||
                 (stream_return_home && (!server_ok || app_count==0));
+#ifdef _XBOX
+            need_sync=need_sync && have_identity && (server_ok || stream_return_home);
+#endif
             if(cfg.host[0] && need_sync) {
                 home_sync_apps();snprintf(library_host,sizeof(library_host),"%s",cfg.host);
             } else if(cfg.host[0])snprintf(library_host,sizeof(library_host),"%s",cfg.host);
@@ -5335,11 +6340,15 @@ static void main_menu(void)
         }
         bool drew=false;
         if(data_dirty || anim_dirty) {
-            ui_draw_dashboard(&h,items,n,sel,plat_console_ip(),&dashboard);ui_focus_tick(now);ui_present();
+            plat_milestone(MS_MENU_DRAW);ui_draw_dashboard(&h,items,n,sel,plat_console_ip(),&dashboard);ui_focus_tick(now);ui_present();
+            plat_milestone(MS_MENU_PRESENTED);if(hosts.count)plat_milestone(MS_HOSTS_SHOWN);
             data_dirty=false;anim_dirty=false;seen_art=art_version;drew=true;
             if(stream_return_home) {plat_shutdown_stage("Returned to Moonlight home screen\n");stream_return_home=false;}
 #ifdef _XBOX
-            home_frames_rendered++;
+            if(home_frames_rendered++==0) {
+                startup_log("first Home frame submitted",plat_now_ms());
+                if(rng_ready && !have_identity && !identity_worker)identity_start(false);
+            }
             if(!boot_notified && home_frames_rendered>=1u && (uint32_t)(now-home_entered_ms)>=3000u) {
                 boot_notified=true;
                 update_service_notify_healthy();
@@ -5360,7 +6369,7 @@ static void main_menu(void)
         }
         int key=input_menu_pressed();
         if(!key) {
-            bool idle_anim=!drew && (ui_focus_tick(now) || ui_transition_active()
+            bool idle_anim=!drew && (ui_focus_tick(now)
 #ifdef _XBOX
                 || gfx_ui_present_pending()
 #endif
@@ -5371,6 +6380,12 @@ static void main_menu(void)
             continue;
         }
         focus_seeded=true;
+#ifdef _XBOX
+        if(!first_home_input && home_frames_rendered) {
+            first_home_input=true;
+            plat_log("[STARTUP] Home first input received\n");
+        }
+#endif
         if(tab_key(key,UI_HOME)){data_dirty=true;continue;}
         int previous_sel=sel;
         if(key&UP_FLAG)sel=ui_dashboard_move_tiles(sel,0,-1,n,recent_count);
@@ -5422,38 +6437,112 @@ static void main_menu(void)
     }
 }
 
-/* ------------------------------------------------------------ startup */
+/* Home: Dashboard or Host Hub. Re-enters only when the user switched layout. */
+/* Let the menu use the themed background until the saved image is ready.
+ * Only the UI thread publishes pixels and invalidates retained draw commands. */
+struct wallpaper_job {
+    uint32_t *pixels;
+    int width,height;
+    size_t bytes;
+    uint32_t ms;
+    bool scaled;
+    volatile int done;
+};
+static struct wallpaper_job wallpaper_job;
+static plat_thread *wallpaper_thread;
+static bool wallpaper_discarded;
 
-#ifndef _XBOX
-struct identity_job { bool ok; };
-#endif
-
-static void identity_status(const char *msg)
+static void *wallpaper_task(void *arg)
 {
-    (void)msg;   /* shown through the splash's fixed text instead */
-}
-
-static void *identity_task(void *arg)
-{
-    struct identity_job *j = (struct identity_job *)arg;
-    j->ok = crypto_load_identity(&identity, identity_status);
+    struct wallpaper_job *j=(struct wallpaper_job*)arg;
+    uint32_t t0=plat_now_ms();
+    char *encoded=storage_read("home-wallpaper.png",&j->bytes);
+    if(encoded)j->pixels=wallpaper_decode((const unsigned char*)encoded,j->bytes,&j->width,&j->height);
+    free(encoded);
+    if(j->pixels) {
+        uint32_t *prepared=ui_home_prepare_user_wallpaper(j->pixels,j->width,j->height);
+        if(prepared){free(j->pixels);j->pixels=prepared;j->scaled=true;}
+    }
+    j->ms=plat_now_ms()-t0;
+    plat_atomic_store(&j->done,1);
     return NULL;
 }
 
-static void draw_splash_task(void *ctx, uint32_t t)
+static void wallpaper_load_start(void)
 {
-    ui_draw_splash((const char *)ctx, t);
+    memset(&wallpaper_job,0,sizeof(wallpaper_job));
+    wallpaper_discarded=false;
+    wallpaper_thread=plat_thread_start(wallpaper_task,&wallpaper_job);
+    if(!wallpaper_thread)wallpaper_task(&wallpaper_job);
 }
 
-void app_main(void)
+#ifdef _XBOX
+static void wallpaper_load_discard(void)
 {
-    struct identity_job ij;
+    /* Keep an explicitly chosen image ahead of an older startup result. */
+    wallpaper_discarded=true;
+}
+#endif
+
+static bool wallpaper_load_poll(void)
+{
+    if(!plat_atomic_load(&wallpaper_job.done))return false;
+    if(wallpaper_thread){plat_thread_join(wallpaper_thread);wallpaper_thread=NULL;}
+    plat_atomic_store(&wallpaper_job.done,0);
+    bool applied=wallpaper_job.pixels && !wallpaper_discarded;
+    uint32_t t0=plat_now_ms();
+    if(applied) {
+        if(wallpaper_job.scaled)ui_home_apply_prepared_wallpaper(wallpaper_job.pixels);
+        else ui_home_set_user_wallpaper(wallpaper_job.pixels,wallpaper_job.width,wallpaper_job.height);
+    }
+    if(wallpaper_job.bytes)cl_log("[STARTUP] wallpaper %u bytes %dx%d prepare=%u ms apply=%u ms loaded=%d\n",
+        (unsigned)wallpaper_job.bytes,wallpaper_job.width,wallpaper_job.height,
+        wallpaper_job.ms,plat_now_ms()-t0,applied);
+    free(wallpaper_job.pixels);
+    wallpaper_job.pixels=NULL;
+    return applied;
+}
+
+static void wallpaper_load_stop(void)
+{
+    if(wallpaper_thread){plat_thread_join(wallpaper_thread);wallpaper_thread=NULL;}
+    plat_atomic_store(&wallpaper_job.done,0);
+    free(wallpaper_job.pixels);
+    wallpaper_job.pixels=NULL;
+}
+static void main_menu(void)
+{
+    if(!cfg.host[0] && !easy_connect_offered) {
+        ui_set_merged_hosts(cfg.home_layout==CONFIG_HOME_HOST_HUB);
+        easy_connect();
+    }
+    for(;;) {
+        int layout=cfg.home_layout;
+        ui_set_merged_hosts(layout==CONFIG_HOME_HOST_HUB);
+        if(layout==CONFIG_HOME_HOST_HUB)host_hub_menu();else dashboard_menu();
+        if(app_exit_pending || cfg.home_layout==layout)return;
+    }
+}
+
+
+/* ------------------------------------------------------------ startup */
+
+void app_main(const struct config *startup_config)
+{
+    app_entered_ms=plat_now_ms();
 
 #ifdef _XBOX
     aurora_direct_active=plat_direct_launch_read(&aurora_direct_data);
     if(aurora_direct_active)plat_direct_launch_stage("launch data delivered to app_main");
 #endif
-    config_load(&cfg);
+    if(startup_config)cfg=*startup_config;
+    else config_load(&cfg);
+    char *saved_hosts=storage_read("hosts.tsv",NULL);
+    rng_ready=crypto_init();
+    /* Fresh install (no saved PC): create the client certificate in the
+     * background now so Easy Connect does not wait about a minute for RSA-2048. */
+    if(rng_ready && !aurora_direct_active && !cfg.host[0] && !saved_hosts && !identity_worker)
+        identity_start(true);
     {
         int rej_w=0,rej_h=0;const char *rej_reason=NULL;
         if(config_last_resolution_rejected(&rej_w,&rej_h,&rej_reason))
@@ -5463,16 +6552,17 @@ void app_main(void)
 #ifdef _XBOX
     if(!cfg.aurora_enabled || !cfg.aurora_direct_enabled)aurora_direct_active=false;
     plat_direct_launch_stage(aurora_direct_active?"direct launch enabled by settings":"normal mode after settings");
-    if(!aurora_direct_active)plat_prepare_video();
+    if(!aurora_direct_active)plat_begin_video_prepare();
 #endif
-    ui_set_language(cfg.language);
-    ui_set_appearance(cfg.ui_background,cfg.ui_accent);ui_set_motion(cfg.ui_motion);ui_set_stream_hud(cfg.stream_menu_style,cfg.mouse_hud);
-    {size_t bytes=0;char *encoded=storage_read("home-wallpaper.png",&bytes);
-     int width=0,height=0;uint32_t *pixels=wallpaper_decode((const unsigned char*)encoded,bytes,&width,&height);
-     if(pixels){ui_home_set_user_wallpaper(pixels,width,height);free(pixels);}
-     free(encoded);}
+    {
+        int effective=apply_ui_language();
+        cl_log("[LANG] preference=%d effective=%d\n",cfg.language,effective);
+    }
+    ui_set_appearance(cfg.ui_background,cfg.ui_accent);ui_set_motion(cfg.ui_motion);ui_set_effects(cfg.ui_effects);ui_set_theme(cfg.ui_theme);ui_set_backdrop(cfg.ui_backdrop);ui_set_library_layout(cfg.library_layout);ui_set_stream_hud(cfg.stream_menu_style,cfg.mouse_hud);
+    gs_set_error_translator(ui_translate); /* host errors in the interface language */
+    wallpaper_load_start(); /* decoded off the main thread during the splash */
     plat_fixup_config(&cfg);
-    char *saved_hosts=storage_read("hosts.tsv",NULL);host_cache_decode(&hosts,saved_hosts);free(saved_hosts);
+    host_cache_decode(&hosts,saved_hosts);free(saved_hosts);
 #ifdef _XBOX
     if(aurora_direct_active)plat_direct_launch_stage("saved hosts loaded");
 #endif
@@ -5486,31 +6576,24 @@ void app_main(void)
         bool open_home=aurora_direct_execute();
         aurora_direct_active=false;
         if(!open_home)plat_exit_to_dashboard();
-        plat_prepare_video();
     }
 #endif
     char *saved_history=storage_read("sessions.tsv",NULL);history_decode(&session_history,saved_history);free(saved_history);
     char *saved_favorites=storage_read("favorites.tsv",NULL);library_favorites_decode(&favorites,saved_favorites);free(saved_favorites);
     errno=0;char *bindings_text=storage_read("game-bindings.tsv",NULL);int bindings_error=errno;bindings_decode(&game_bindings,bindings_text);if(!bindings_text && bindings_error!=ENOENT)game_bindings.read_only=true;free(bindings_text);
-    {struct user_profiles p;memset(&p,0,sizeof(p));config_profiles_load(&p);
-     if(!profile_links_recover(&p,&game_bindings,&cfg))message(ICON_ERROR,"Profile not saved","Pending profile update could not be recovered. Check storage before managing profiles.");}
+    if(profile_links_pending()) {
+        struct user_profiles p;memset(&p,0,sizeof(p));config_profiles_load(&p);
+        if(!profile_links_recover(&p,&game_bindings,&cfg))
+            message(ICON_ERROR,"Profile not saved","Pending profile update could not be recovered. Check storage before managing profiles.");
+    }
     for(int i=0;i<hosts.count;i++)if(hosts.hosts[i].is_default){snprintf(cfg.host,sizeof(cfg.host),"%s",hosts.hosts[i].ip);snprintf(cfg.host_uuid,sizeof(cfg.host_uuid),"%s",hosts.hosts[i].uuid);break;}
     plat_diagnostics_configure(cfg.diagnostic_log);
     ui_set_exit_shortcut(cfg.quit_combo);
     perf_begin(cfg.diagnostic_log || cfg.stats_overlay);
 
-    if (!have_identity && !crypto_init()) {
-        message(ICON_ERROR, "Crypto init failed", "The random number generator couldn't be seeded.");
-        for (;;)
-            plat_sleep_ms(1000);
-    }
-    if(!have_identity) {
-        ij.ok = false;
-        run_task(identity_task, &ij, draw_splash_task, (void *)"Preparing this console's client certificate...");
-        have_identity = ij.ok;
-        if (have_identity)gs_init(&identity);
-        else message(ICON_ERROR, "No client certificate", "The certificate couldn't be created, so pairing isn't possible.");
-    }
+#ifndef _XBOX
+    require_identity();
+#endif
 
 #if defined(_XBOX) && defined(XDK_ENABLE_AUTO_LIVE_TEST) && XDK_ENABLE_AUTO_LIVE_TEST
     {
@@ -5569,7 +6652,7 @@ void app_main(void)
             perf_begin(cfg.diagnostic_log || cfg.stats_overlay);
             auto_live_duration_ms = (uint32_t)(duration_sec > 0 ? duration_sec : 132) * 1000u;
             memset(&server, 0, sizeof(server));
-            if (cfg.host[0] && gs_server_info(&server, cfg.host) && server.paired) {
+            if (cfg.host[0] && require_identity() && gs_server_info(&server, cfg.host) && server.paired) {
                 int count = gs_applist(&server, apps, MAX_APPS);
                 int app_id = count > 0 ? apps[0].id : 0;
                 const char *app_title = count > 0 ? apps[0].name : "Desktop";
@@ -5604,28 +6687,14 @@ void app_main(void)
 #endif
 
 #ifdef _XBOX
-    update_service_init("game:\\",cfg.update_channel,cfg.auto_update_check);
-    audio_menu_configure(cfg.menu_sounds,cfg.menu_volume);
-    if (ui_motion_enabled()) {
-        while (ui_splash_elapsed(plat_now_ms()) < 1460u) {
-            ui_draw_splash("Starting MoonX360...", plat_now_ms());
-            ui_present();
-            if (input_menu_pressed() != 0) break;
-            plat_sleep_ms(16);
-        }
-        uint32_t exit_start = plat_now_ms();
-        for (;;) {
-            uint32_t elapsed = (uint32_t)(plat_now_ms() - exit_start);
-            float p = elapsed >= 400u ? 1.0f : (float)elapsed / 400.0f;
-            ui_draw_splash_exit(p);
-            ui_present();
-            if (p >= 1.0f || input_menu_pressed() != 0) break;
-            plat_sleep_ms(16);
-        }
-        ui_transition_begin();
-    }
+    {uint32_t s0=plat_now_ms();update_service_init("game:\\",cfg.update_channel,cfg.auto_update_check);uint32_t s1=plat_now_ms();audio_menu_configure(cfg.menu_sounds,cfg.menu_volume);char tl[96];snprintf(tl,sizeof(tl),"[STARTUP] update_init=%u ms audio_init=%u ms\n",(unsigned)(s1-s0),(unsigned)(plat_now_ms()-s1));plat_log(tl);}
 #endif
-    main_menu();
+#ifdef _XBOX
+    plat_finish_startup_splash();
+#endif
+    plat_log("[STARTUP] entering menu\n");main_menu();
+    wallpaper_load_stop();
+    if(identity_worker){plat_thread_join(identity_worker);identity_worker=NULL;}
     stop_art_loader(&art_worker);ui_cover_dispose(&art_cache);
 #ifdef _XBOX
     update_service_shutdown();

@@ -120,13 +120,30 @@ int main()
     ui_draw_retire_image(pixels);ui_draw_begin(ui_canvas());
     ui_picture_region(ui_canvas(),pixels,2,2,0,0,2,2,64,194,174,232,255,102);ui_cover_fade_mark();
     assert(ui_focus_tick(901));ui_focus_tick(1101);ui_focus_presented();
-    ui_set_motion(true);ui_draw_begin(ui_canvas());ui_fill(ui_canvas(),0,0,1280,720,0xff121619);
-    ui_transition_begin();assert(ui_transition_active() && ui_transition_tick(100));
-    p=ui_draw_commands(&count);assert(count==2 && (p[1].color>>24)==150);
-    assert(ui_transition_tick(190));p=ui_draw_commands(&count);assert((p[1].color>>24)==75);
-    assert(ui_transition_tick(280));p=ui_draw_commands(&count);
-    assert(!(p[1].color>>24) && !ui_transition_active() && !ui_transition_tick(296));
-    ui_transition_begin();ui_set_motion(false);assert(!ui_transition_active());
+    canvas_t *menu=ui_canvas();
+    ui_set_motion(true);ui_draw_begin(menu);
+    ui_tab_indicator(menu,3,80,70,42,3,1,0xff10ee80);
+    assert(!ui_tab_motion_active());
+    ui_draw_begin(menu);ui_fill(menu,0,0,1280,720,0xff121619);
+    ui_tab_indicator(menu,3,200,70,90,3,1,0xff10ee80);
+    ui_fill(menu,10,150,100,20,0xffffffff);
+    assert(ui_scene_store() && ui_tab_motion_active());
+    ui_tab_motion_tick(100);
+    p=ui_draw_commands(&count);
+    assert(count==3 && p[1].x==80 && p[1].w==42 && p[2].y==150);
+    ui_tab_motion_tick(150);
+    p=ui_draw_commands(&count);assert(p[1].x>80 && p[1].x<200 && p[1].w>42 && p[1].w<90);
+    float in_flight=p[1].x;
+    assert(ui_scene_restore(menu));ui_tab_motion_tick(150);
+    p=ui_draw_commands(&count);assert(p[1].x==in_flight && p[1].y==70);
+    ui_tab_motion_tick(250);assert(p[1].x==200 && p[1].w==90 && !ui_tab_motion_active());
+
+    ui_draw_begin(menu);ui_tab_indicator(menu,3,350,70,50,3,1,0xff10ee80);
+    ui_tab_motion_tick(300);ui_tab_motion_tick(350);
+    p=ui_draw_commands(&count);in_flight=p[0].x;
+    ui_draw_begin(menu);ui_tab_indicator(menu,3,80,70,42,3,1,0xff10ee80);
+    ui_tab_motion_tick(360);p=ui_draw_commands(&count);assert(p[0].x==in_flight);
+    ui_set_motion(false);assert(!ui_tab_motion_active() && p[0].x==80);
     launch_snapshot_hides_selected_cover();
-    puts("PASS: 120ms focus, 180ms page fade, 200ms cover fade, retarget, motion disable, terminal frame and cache equality.");
+    puts("PASS: 120ms focus, 150ms active tab indicator, 200ms cover fade, retarget, motion disable, terminal frame and cache equality.");
 }

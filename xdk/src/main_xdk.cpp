@@ -24,9 +24,9 @@
 #include "../../src/ui/image.h"
 #include "../../src/ui/ui.h"
 #include "../../src/ui/draw.h"
+#include "../../src/ui/present_stats.h"
 #include "../../src/diagnostic_ring.h"
 
-static char console_ip[20];
 static struct diagnostic_ring diagnostic_log;
 static CRITICAL_SECTION diagnostic_lock;
 static volatile LONG diagnostic_enabled;
@@ -131,9 +131,10 @@ uint32_t *plat_decode_art(const unsigned char *data, size_t len, int tw, int th)
     return scaled;
 }
 
+static const char *network_ip_text(void);
 const char *plat_console_ip(void)
 {
-    return console_ip;
+    return network_ip_text();
 }
 
 void plat_fixup_config(struct config *cfg)
@@ -158,10 +159,13 @@ static void log_init(void)
     BOOL on = TRUE;
     u_long nonblocking=1;
 
-    log_sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-    if (log_sock != INVALID_SOCKET) {
-        setsockopt(log_sock, SOL_SOCKET, SO_BROADCAST, (const char *)&on, sizeof(on));
-        if(ioctlsocket(log_sock,FIONBIO,&nonblocking)!=0){closesocket(log_sock);log_sock=INVALID_SOCKET;}
+    /* May run on the network worker: publish the socket only once ready. */
+    SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (s != INVALID_SOCKET) {
+        setsockopt(s, SOL_SOCKET, SO_BROADCAST, (const char *)&on, sizeof(on));
+        if(ioctlsocket(s,FIONBIO,&nonblocking)!=0){closesocket(s);return;}
+        MemoryBarrier();
+        log_sock = s;
     }
 }
 
@@ -192,6 +196,76 @@ void plat_log(const char *line)
     to.sin_port = htons(LOG_PORT);
     to.sin_addr.s_addr = INADDR_BROADCAST;
     sendto(log_sock, buf, n, 0, (const struct sockaddr *)&to, sizeof(to));
+}
+
+/* ------------------------------------------------------------ milestones */
+static volatile LONG milestone_tick[MS_COUNT];   /* 0 = not reached; tick+1 */
+static DWORD milestone_base;
+static const char *const milestone_names[MS_COUNT]={
+    "entry","gfx_ready","menu_draw","menu_presented","first_input","hosts_shown",
+    "network_ready","host_online","decoder_ready","stream_requested","first_decoded",
+    "first_stream_presented"};
+void plat_milestone(int id)
+{
+    if(id<0 || id>=MS_COUNT)return;
+    if(InterlockedCompareExchange(&milestone_tick[id],(LONG)(GetTickCount()+1),0)!=0)return;
+    if(id==MS_ENTRY)milestone_base=GetTickCount();
+    if(id==MS_FIRST_DECODED || id==MS_FIRST_STREAM_PRESENTED)return; /* streaming: no I/O */
+    char line[96];
+    snprintf(line,sizeof(line),"[MILESTONE] %s +%u ms\n",milestone_names[id],(unsigned)(GetTickCount()-milestone_base));
+    OutputDebugStringA(line);plat_log(line);
+}
+void plat_milestone_report(const char *reason)
+{
+    char line[600];int n=snprintf(line,sizeof(line),"[MILESTONES] %s:",reason?reason:"report");
+    for(int i=0;i<MS_COUNT && n>0 && n<(int)sizeof(line)-40;i++) {
+        LONG t=InterlockedCompareExchange(&milestone_tick[i],0,0);
+        if(t)n+=snprintf(line+n,sizeof(line)-n," %s=%u",milestone_names[i],(unsigned)((DWORD)(t-1)-milestone_base));
+        else n+=snprintf(line+n,sizeof(line)-n," %s=-",milestone_names[i]);
+    }
+    if(n>0 && n<(int)sizeof(line)-2){line[n++]='\n';line[n]=0;}
+    OutputDebugStringA(line);plat_log(line);
+}
+
+/* ------------------------------------------------------------ cadence */
+/* Startup cadence probe (first 12 s after the first menu frame, then off).
+ * Series 0 = UI presents, series 1 = menu input polls (the loop that
+ * accepts commands; the home screen only presents when something changes,
+ * so poll cadence is the responsiveness metric). Microsecond QPC timing. */
+struct cadence { LONGLONG last; unsigned n; unsigned short ms10[2048]; };
+static struct cadence cad[2];
+static LONGLONG cad_first, cad_freq;
+static bool cad_done;
+static void cadence_report(void)
+{
+    for(int k=0;k<2;k++) {
+        struct cadence *c=&cad[k];unsigned n=c->n<2048?c->n:2048;
+        static unsigned hist[4096];memset(hist,0,sizeof(hist));
+        unsigned worst=0,miss17=0,miss33=0;double sum=0;
+        for(unsigned i=0;i<n;i++){unsigned v=c->ms10[i];hist[v<4095?v:4095]++;sum+=v;if(v>worst)worst=v;if(v>167)miss17++;if(v>333)miss33++;}
+        unsigned p[3]={0,0,0};const unsigned pct[3]={50,95,99};
+        for(int q=0;q<3;q++){unsigned acc=0;for(unsigned v=0;v<4096;v++){acc+=hist[v];if(n && acc*100>=n*pct[q]){p[q]=v;break;}}}
+        char line[220];
+        snprintf(line,sizeof(line),"[CADENCE] %s n=%u p50=%.1f p95=%.1f p99=%.1f max=%.1f ms rate=%.1f/s >16.7ms=%u >33ms=%u\n",
+            k?"menu_poll":"ui_present",n,p[0]/10.0,p[1]/10.0,p[2]/10.0,worst/10.0,n?10000.0*n/sum:0.0,miss17,miss33);
+        plat_log(line);
+    }
+}
+void startup_cadence_note(int series)
+{
+    if(cad_done || series<0 || series>1)return;
+    LARGE_INTEGER now;QueryPerformanceCounter(&now);
+    if(!cad_freq){LARGE_INTEGER f;QueryPerformanceFrequency(&f);cad_freq=f.QuadPart;}
+    if(!cad_first){if(series!=0)return;cad_first=now.QuadPart;}
+    struct cadence *c=&cad[series];
+    if(c->last) {
+        LONGLONG d=(now.QuadPart-c->last)*10000/cad_freq;   /* 0.1 ms units */
+        if(c->n<2048)c->ms10[c->n]=(unsigned short)(d>65535?65535:d);
+        if(d>=1000){char g[96];snprintf(g,sizeof(g),"[CADENCE] gap series=%d %u ms at +%u ms\n",series,(unsigned)(d/10),(unsigned)((now.QuadPart-cad_first)*1000/cad_freq));plat_log(g);}
+        c->n++;
+    }
+    c->last=now.QuadPart;
+    if((now.QuadPart-cad_first)>=12*cad_freq){cad_done=true;cadence_report();plat_milestone_report("startup");}
 }
 
 /* ------------------------------------------------------------ storage */
@@ -359,7 +433,8 @@ char *storage_read(const char *name, size_t *len)
        (!strcmp(name,"game-bindings.tsv") && size>8192) ||
        (!strcmp(name,"profile-link-pending.tsv") && size>34816) ||
        ((!strcmp(name,"aurora-shortcuts.dat") || !strcmp(name,"aurora-shortcuts.dat.bak")) && size>65536) ||
-       (!strncmp(name,"app-catalog-",12) && size>12288)) {fclose(f);errno=ERANGE;return NULL;}
+       (!strncmp(name,"app-catalog-",12) && size>12288) ||
+       (!strncmp(name,"hp-",3) && size>32)) {fclose(f);errno=ERANGE;return NULL;}
     if(fseek(f,0,SEEK_SET)!=0){fclose(f);errno=EIO;return NULL;}
     buf = (char *)malloc(size + 1);
     if (buf && fread(buf, 1, size, f) != (size_t)size) {
@@ -483,10 +558,48 @@ void plat_archive_session_reports(void)
 
 /* ------------------------------------------------------------ startup */
 
+extern "C" void gfx_ui_present_stats(struct ui_present_stats *out);
+
+static bool startup_splash_active, startup_splash_submitted;
+static uint32_t startup_splash_visible_ms;
+
 static void splash(const char *status)
 {
-    ui_draw_splash(status, plat_now_ms());
+    if(!startup_splash_active) {
+        ui_draw_splash(status,plat_now_ms());
+        ui_present();
+        return;
+    }
+    struct ui_present_stats before,after;
+    if(!startup_splash_submitted)gfx_ui_present_stats(&before);
+    ui_draw_startup_splash(status,plat_now_ms());
     ui_present();
+    if(!startup_splash_submitted) {
+        gfx_ui_present_stats(&after);
+        if(after.outcome[UI_PRESENT_SUBMITTED]!=before.outcome[UI_PRESENT_SUBMITTED]) {
+            startup_splash_visible_ms=plat_now_ms();
+            startup_splash_submitted=true;
+        }
+    }
+}
+
+void plat_finish_startup_splash(void)
+{
+    if(!startup_splash_active)return;
+    const uint32_t visible_ms=ui_motion_enabled()?450u:300u;
+    const uint32_t started=plat_now_ms();
+    /* Boot work counts toward visibility. Bound retries if the Guide or a
+     * presentation failure prevents the splash from reaching the TV. */
+    while(plat_now_ms()-started<650u &&
+          (!startup_splash_submitted || plat_now_ms()-startup_splash_visible_ms<visible_ms)) {
+        splash("Starting MoonX360...");
+        plat_sleep_ms(16);
+    }
+    char line[96];
+    snprintf(line,sizeof(line),"[STARTUP] splash submitted=%d finish_wait_ms=%u\n",
+        startup_splash_submitted,plat_now_ms()-started);
+    plat_log(line);
+    startup_splash_active=false;
 }
 
 static void fatal(const char *title, const char *text)
@@ -498,39 +611,69 @@ static void fatal(const char *title, const char *text)
     }
 }
 
-static void *prepare_video_worker(void *done)
+/* Fast startup: the decoder (codec registration + DSP selftest) is prepared
+ * on a worker while the home screen is already interactive. Only a caller
+ * that actually needs the decoder (stream start) waits for it. The worker
+ * never touches the D3D device. */
+static volatile int video_prepare_done;
+static plat_thread *video_prepare_thread;
+static bool video_prepared, video_prepare_started;
+static void *prepare_video_worker(void *unused)
 {
+    (void)unused;
+    /* Keep the UI's hardware thread (core 0) free: run the one-shot DSP
+     * selftest on core 2 at below-normal priority. No decoder threads exist
+     * yet, so this cannot collide with the streaming worker map. */
+    XSetThreadProcessor(GetCurrentThread(),5);
+    SetThreadPriority(GetCurrentThread(),THREAD_PRIORITY_BELOW_NORMAL);
+    DWORD t0=GetTickCount();
     video_xdk_init();
-    plat_atomic_store((volatile int*)done,1);
+    SetThreadPriority(GetCurrentThread(),THREAD_PRIORITY_NORMAL);
+    plat_milestone(MS_DECODER_READY);
+    char line[80];snprintf(line,sizeof(line),"[STARTUP] video decoder ready in %u ms (background)\n",(unsigned)(GetTickCount()-t0));plat_log(line);
+    plat_atomic_store(&video_prepare_done,1);
     return NULL;
 }
-static void prepare_video(void)
+void plat_begin_video_prepare(void)
 {
-    volatile int done=0;
-    plat_thread *worker=plat_thread_start(prepare_video_worker,(void*)&done);
-    if(!worker){video_xdk_init();return;}
-    while(!plat_atomic_load(&done)) {
-        splash("Preparing video decoder...");
-        plat_sleep_ms(16);
-    }
-    plat_thread_join(worker);
+    if(video_prepared || video_prepare_started)return;
+    video_prepare_started=true;
+    video_prepare_thread=plat_thread_start(prepare_video_worker,NULL);
+    if(!video_prepare_thread){video_xdk_init();video_prepared=true;}
 }
-static bool video_prepared;
 void plat_prepare_video(void)
 {
     if(video_prepared)return;
-    prepare_video();video_prepared=true;
+    plat_begin_video_prepare();
+    if(video_prepared)return;
+    while(!plat_atomic_load(&video_prepare_done)) {
+        splash("Preparing video decoder...");
+        plat_sleep_ms(16);
+    }
+    plat_thread_join(video_prepare_thread);video_prepare_thread=NULL;
+    video_prepared=true;
 }
 
-/* Starts the network stack and waits (up to 20 s) for an IP address. */
-static bool network_init(void)
+/* Network state published to the UI thread (PLAT_NET_*). The address text
+ * is written once, before the state flips to CONNECTED, and never again. */
+static volatile int network_state=PLAT_NET_INITIALIZING;
+static char console_ip_ready[20];
+int plat_network_state(void){return plat_atomic_load(&network_state);}
+static const char *network_ip_text(void)
+{
+    switch(plat_network_state()){
+    case PLAT_NET_CONNECTED:return console_ip_ready;
+    case PLAT_NET_INITIALIZING:return "Connecting...";
+    default:return "Offline";
+    }
+}
+
+/* Starts XNet (fast). Returns false if the stack itself is unavailable. */
+static bool network_start(void)
 {
     XNetStartupParams xnsp;
     WSADATA wsa;
-    XNADDR addr;
-    DWORD start = GetTickCount(), status = 0;
     plat_log("[NET] network_init start\n");
-
     ZeroMemory(&xnsp, sizeof(xnsp));
     xnsp.cfgSizeOfStruct = sizeof(xnsp);
     /* Plain TCP/UDP to the PC instead of Xbox Live's secure protocol. */
@@ -538,39 +681,61 @@ static bool network_init(void)
     /* The video stream arrives in bursts of up to a frame (~100 KB). */
     xnsp.cfgSockDefaultRecvBufsizeInK = 255;
     xnsp.cfgSockDefaultSendBufsizeInK = 64;
-    if (XNetStartup(&xnsp) != 0 || WSAStartup(MAKEWORD(2, 2), &wsa) != 0)
-        return false;
+    return XNetStartup(&xnsp) == 0 && WSAStartup(MAKEWORD(2, 2), &wsa) == 0;
+}
 
-    DWORD dhcp_start=GetTickCount(), last_splash=dhcp_start;
-    unsigned polls=0;
-    DWORD link_now = XNetGetEthernetLinkStatus();
-    DWORD wait_limit = (link_now & XNET_ETHERNET_LINK_ACTIVE) ? 15000u : 2000u;
-    while (GetTickCount() - start < wait_limit) {
-        polls++;
-        status = XNetGetTitleXnAddr(&addr);
-        if (status != XNET_GET_XNADDR_PENDING && (status & (XNET_GET_XNADDR_DHCP | XNET_GET_XNADDR_STATIC)))
-            break;
-        DWORD now=GetTickCount();
-        if (now-last_splash>=16) {
-            last_splash=now;
-            splash("Obtaining network address...");
-        }
-        Sleep(4);
-    }
-    if (!(status & (XNET_GET_XNADDR_DHCP | XNET_GET_XNADDR_STATIC))) {
-        snprintf(console_ip, sizeof(console_ip), "Offline");
-        plat_log("[NET] No DHCP/Static IP yet; continuing in offline mode\n");
+/* One non-blocking address poll; on success publishes the IP and log socket. */
+static bool network_poll_address(DWORD started)
+{
+    XNADDR addr;
+    DWORD status = XNetGetTitleXnAddr(&addr);
+    if (status == XNET_GET_XNADDR_PENDING || !(status & (XNET_GET_XNADDR_DHCP | XNET_GET_XNADDR_STATIC)))
         return false;
-    }
-    char timing[160];snprintf(timing,sizeof(timing),"[NET] XNetGetTitleXnAddr/DHCP: %u ms (%u polls, flags=%lx)\n",GetTickCount()-dhcp_start,polls,status);plat_log(timing);
-    snprintf(timing,sizeof(timing),"[NET] XNet ready: %u ms\n",GetTickCount()-start);plat_log(timing);
-    snprintf(console_ip, sizeof(console_ip), "%u.%u.%u.%u", addr.ina.S_un.S_un_b.s_b1, addr.ina.S_un.S_un_b.s_b2,
+    snprintf(console_ip_ready, sizeof(console_ip_ready), "%u.%u.%u.%u", addr.ina.S_un.S_un_b.s_b1, addr.ina.S_un.S_un_b.s_b2,
              addr.ina.S_un.S_un_b.s_b3, addr.ina.S_un.S_un_b.s_b4);
+    log_init();
+    MemoryBarrier();
+    plat_atomic_store(&network_state, PLAT_NET_CONNECTED);
+    plat_milestone(MS_NETWORK_READY);
+    char timing[160];snprintf(timing,sizeof(timing),"[NET] XNet ready: %u ms (flags=%lx)\n",(unsigned)(GetTickCount()-started),status);plat_log(timing);
     return true;
 }
 
-/* Cold-path breadcrumbs: preserve the last completed startup boundary even
- * if graphics initialization or a native DSP selftest faults before app_main. */
+/* Background DHCP wait: the menu never blocks on the network. After the
+ * initial window it keeps retrying slowly so a late cable/DHCP still connects. */
+static void *network_worker(void *unused)
+{
+    (void)unused;
+    DWORD start=GetTickCount();
+    for(;;) {
+        if(network_poll_address(start))return NULL;
+        DWORD link=XNetGetEthernetLinkStatus();
+        DWORD window=(link & XNET_ETHERNET_LINK_ACTIVE)?15000u:2000u;
+        DWORD elapsed=GetTickCount()-start;
+        if(elapsed>=window && plat_atomic_load(&network_state)==PLAT_NET_INITIALIZING) {
+            plat_atomic_store(&network_state, PLAT_NET_DISCONNECTED);
+            plat_log("[NET] No DHCP/Static IP yet; continuing in offline mode (retrying)\n");
+        }
+        Sleep(elapsed<window?20:500);
+    }
+}
+
+/* Synchronous wait, kept for Aurora direct launch which streams at once. */
+static bool network_wait_blocking(void)
+{
+    DWORD start=GetTickCount(), last_splash=start;
+    DWORD wait_limit=(XNetGetEthernetLinkStatus() & XNET_ETHERNET_LINK_ACTIVE)?15000u:2000u;
+    while (GetTickCount() - start < wait_limit) {
+        if (network_poll_address(start)) return true;
+        DWORD now=GetTickCount();
+        if (now-last_splash>=16) {last_splash=now;splash("Obtaining network address...");}
+        Sleep(4);
+    }
+    plat_atomic_store(&network_state, PLAT_NET_DISCONNECTED);
+    plat_log("[NET] No DHCP/Static IP yet; continuing in offline mode\n");
+    return false;
+}
+
 static void startup_stage(const char *stage)
 {
     OutputDebugStringA(stage);
@@ -631,6 +796,24 @@ int plat_display_refresh_x100(void) {float hz=gfx_display_hz();return hz>=20 && 
 int plat_resolve_ui_layout(int layout) {return gfx_resolved_ui_layout(layout);}
 bool plat_system_ui_active(void) {return gfx_system_ui_active();}
 bool plat_power_available(void) {return !video_xdk_is_streaming();}
+/* ui_language.h mirrors the SDK's XC_LANGUAGE_* values; fail the build if the
+ * installed headers ever disagree. */
+typedef char xc_language_english_matches[XC_LANGUAGE_ENGLISH==UI_XC_LANGUAGE_ENGLISH?1:-1];
+typedef char xc_language_german_matches[XC_LANGUAGE_GERMAN==UI_XC_LANGUAGE_GERMAN?1:-1];
+typedef char xc_language_french_matches[XC_LANGUAGE_FRENCH==UI_XC_LANGUAGE_FRENCH?1:-1];
+typedef char xc_language_spanish_matches[XC_LANGUAGE_SPANISH==UI_XC_LANGUAGE_SPANISH?1:-1];
+typedef char xc_language_italian_matches[XC_LANGUAGE_ITALIAN==UI_XC_LANGUAGE_ITALIAN?1:-1];
+typedef char xc_language_portuguese_matches[XC_LANGUAGE_PORTUGUESE==UI_XC_LANGUAGE_PORTUGUESE?1:-1];
+typedef char xc_language_polish_matches[XC_LANGUAGE_POLISH==UI_XC_LANGUAGE_POLISH?1:-1];
+typedef char xc_language_russian_matches[XC_LANGUAGE_RUSSIAN==UI_XC_LANGUAGE_RUSSIAN?1:-1];
+/* XGetLanguage() reads the console's own setting: offline, no sign-in.
+ * Only the language decides; XGetLocale() (country) is not needed while each
+ * language has a single catalog (Portuguese uses PT-BR). */
+int plat_console_language(void)
+{
+    DWORD language=XGetLanguage();
+    return language>0 && language<0x100?(int)language:UI_XC_LANGUAGE_UNAVAILABLE;
+}
 bool plat_power_action(bool restart)
 {
     if(video_xdk_is_streaming())return false;
@@ -649,7 +832,9 @@ bool plat_restart_app(void)
 {
     if(!plat_restart_available())return false;
     crt_bridge_exit_240p();
+    plat_log("[APP] Restart: waiting for GPU idle\n");
     plat_diagnostics_flush();
+    gfx_quiesce_for_launch();
     XLaunchNewImage("game:\\default.xex",0);
     return false;
 }
@@ -658,6 +843,7 @@ void plat_exit_to_dashboard(void)
     plat_log("[APP] Exiting to dashboard\n");
     crt_bridge_exit_240p();
     plat_diagnostics_flush();
+    gfx_quiesce_for_launch();
     XLaunchNewImage(XLAUNCH_KEYWORD_DEFAULT_APP,0);
 }
 static int balanced_threads=1;
@@ -747,6 +933,7 @@ static void ensure_install_root_game_mount(void)
 
 void __cdecl main()
 {
+    plat_milestone(MS_ENTRY);
     ensure_install_root_game_mount();
     direct_trace_begin();
     XSetThreadProcessor(GetCurrentThread(),0);
@@ -783,7 +970,7 @@ void __cdecl main()
         gfx_backbuffer_size(&bb_w,&bb_h);
         crt_bridge_init(bb_w,bb_h);
     }
-    write_console_environment();
+    plat_milestone(MS_GFX_READY);
     /* Optional recovery switch affects menus only; video remains untouched. */
     gfx_system_ui_init();
     ui_draw_enable(GetFileAttributesA("game:\\moonlight\\ui-legacy.flag")==INVALID_FILE_ATTRIBUTES);
@@ -797,28 +984,49 @@ void __cdecl main()
         return;
     }
 
-    ui_set_language(startup_config.language);
+    /* Before the first visible text (splash, network failure, Aurora Direct
+     * Launch). Reuse the same configuration when entering app_main(). */
+    {
+        int console_language=startup_config.language==CONFIG_LANGUAGE_AUTO?plat_console_language():UI_XC_LANGUAGE_UNAVAILABLE;
+        int effective=ui_language_resolve(startup_config.language,console_language);
+        ui_set_language(effective);
+        char line[112];snprintf(line,sizeof(line),"[LANG] preference=%d console=0x%02X effective=%d\n",
+            startup_config.language,(unsigned)console_language,effective);plat_log(line);
+    }
     ui_set_appearance(startup_config.ui_background, startup_config.ui_accent);
     ui_set_motion(startup_config.ui_motion);
+    ui_set_effects(startup_config.ui_effects);
+    ui_set_theme(startup_config.ui_theme);
+    ui_set_backdrop(startup_config.ui_backdrop);
     startup_stage("network splash begin\n");
-    splash("Connecting to the network...");
+    startup_splash_active=!direct_launch_ready;
+    ui_splash_restart();
+    splash(startup_splash_active?"Starting MoonX360...":"Connecting to the network...");
+    write_console_environment();
     startup_stage("network_init begin\n");
     direct_trace_stage("[MAIN 10] network_init begin");
-    if (network_init())
-        log_init();
-    else
-        plat_log("[NET] Starting without active LAN/internet connectivity\n");
+    if (!network_start()) {
+        plat_atomic_store(&network_state, PLAT_NET_DISCONNECTED);
+        plat_log("[NET] XNet startup failed; offline mode\n");
+    } else if (direct_launch_ready) {
+        if (!network_wait_blocking())
+            plat_log("[NET] Starting without active LAN/internet connectivity\n");
+    } else if (!network_poll_address(GetTickCount())) {
+        plat_thread *net=plat_thread_start(network_worker,NULL);
+        if(!net) network_wait_blocking();   /* no thread: old behaviour */
+        /* detached: polls only XNet, exits once an address is published */
+    }
     if(direct_launch_ready){char line[96];snprintf(line,sizeof(line),"[Aurora] LaunchData parsed at %u ms\n",(unsigned)GetTickCount());plat_log(line);}
     xdk_audit_thread("main");
     startup_stage("video_xdk_init begin\n");
     plat_log("Moonlight (Xbox 360 SDK build) started\n");
     if (!storage_ready)
         plat_log("Storage: game:\\moonlight isn't writable; settings won't be saved\n");
-    if(!direct_launch_ready){splash("Preparing video decoder...");plat_prepare_video();}
+    if(!direct_launch_ready)plat_begin_video_prepare();
 #ifdef MOONX_XCLOUD_VIDEO
     const char *xcloud_config = "game:\\xcloud-video.ini";
     if (!direct_launch_ready && GetFileAttributesA(xcloud_config) != INVALID_FILE_ATTRIBUTES)
-        xcloud_video_run(xcloud_config);
+        {plat_prepare_video();xcloud_video_run(xcloud_config);}
 #endif
     /* One-shot native replay for XBDM monitors without controller automation.
      * Only an explicitly deployed marker enables it; ordinary startup is
@@ -826,13 +1034,13 @@ void __cdecl main()
     if (!direct_launch_ready && GetFileAttributesA("game:\\moonlight\\run-benchmark.once") != INVALID_FILE_ATTRIBUTES) {
         if (DeleteFileA("game:\\moonlight\\run-benchmark.once")) {
             startup_stage("native offline benchmark begin\n");
-            plat_run_benchmark();
+            plat_prepare_video();plat_run_benchmark();
             startup_stage("native offline benchmark returned\n");
         }
     }
     startup_stage("app_main begin\n");
     direct_trace_stage("[MAIN 11] app_main begin");
-    app_main();
+    app_main(&startup_config);
 }
 
 

@@ -69,6 +69,9 @@ enum sk_desktop_cmd {
 struct sk_remote_ops {
     int (*send_utf8)(const char *text, unsigned length);
     void (*send_vk)(short vk, char action, char modifiers);
+    /* Optional: number of text events the PC acknowledged. Real hosts give no
+     * such signal; host tests use it to keep "queued" and "received" apart. */
+    unsigned (*confirmed)(void);
 };
 
 struct sk_remote_session {
@@ -81,6 +84,12 @@ struct sk_remote_session {
     enum sk_send_mode send_mode;
     bool utf8_fallback_used;
     bool send_failed;
+    /* Delivery accounting. "Queued" means the Moonlight input queue accepted
+     * the event; GameStream has no per-event acknowledgement, so receipt on
+     * the PC is never confirmed by the protocol and is counted only when a
+     * test transport reports it (ops.confirmed). */
+    unsigned utf8_queued, utf8_rejected, ascii_queued, ascii_refused;
+    unsigned pc_confirmed;
     bool toolbar_focused;
     int toolbar_index;
     unsigned revision;
@@ -134,43 +143,52 @@ static void sk_remote_send_chord(const struct sk_remote_ops *ops, short vk, int 
     if (mods & SK_MOD_META)  ops->send_vk(SK_VK_LWIN, 0x04, (char)SK_MOD_EXT);
 }
 
-/* Fallback ASCII virtual-key delivery when a host/app rejects UTF-8 text events. */
+static bool sk_remote_char_to_vk(unsigned char c, short *vk, int *extra_mods);
+
+/* ASCII virtual-key fallback for hosts that reject UTF-8 text events. The whole
+ * text is validated first: one character a US key cannot type (Cyrillic, an
+ * accent, an emoji) means nothing is sent, so the PC never receives a partial
+ * or silently altered string. */
+static bool sk_remote_ascii_representable(const char *text)
+{
+    short vk;
+    if (!text) return false;
+    for (const unsigned char *p = (const unsigned char *)text; *p; p++)
+        if (*p != '\n' && !sk_remote_char_to_vk(*p, &vk, NULL)) return false;
+    return true;
+}
 static bool sk_remote_send_ascii_fallback(const struct sk_remote_ops *ops, const char *text)
 {
-    if (!ops || !ops->send_vk || !text) return false;
-    bool sent_any = false;
+    if (!ops || !ops->send_vk || !text || !text[0] || !sk_remote_ascii_representable(text)) return false;
     for (const unsigned char *p = (const unsigned char *)text; *p; p++) {
-        unsigned char c = *p;
-        if (c >= 'a' && c <= 'z') { sk_remote_send_chord(ops, (short)('A' + (c - 'a')), 0); sent_any = true; }
-        else if (c >= 'A' && c <= 'Z') { sk_remote_send_chord(ops, (short)c, SK_MOD_SHIFT); sent_any = true; }
-        else if (c >= '0' && c <= '9') { sk_remote_send_chord(ops, (short)c, 0); sent_any = true; }
-        else if (c == ' ') { sk_remote_send_chord(ops, 0x20, 0); sent_any = true; }
-        else if (c == '.') { sk_remote_send_chord(ops, 0xBE, 0); sent_any = true; }
-        else if (c == ',') { sk_remote_send_chord(ops, 0xBC, 0); sent_any = true; }
-        else if (c == '-') { sk_remote_send_chord(ops, 0xBD, 0); sent_any = true; }
-        else if (c == '_') { sk_remote_send_chord(ops, 0xBD, SK_MOD_SHIFT); sent_any = true; }
-        else if (c == '/') { sk_remote_send_chord(ops, 0xBF, 0); sent_any = true; }
-        else if (c == ':') { sk_remote_send_chord(ops, 0xBA, SK_MOD_SHIFT); sent_any = true; }
-        else if (c == ';') { sk_remote_send_chord(ops, 0xBA, 0); sent_any = true; }
-        else if (c == '\n') { sk_remote_send_chord(ops, SK_VK_RETURN, 0); sent_any = true; }
+        short vk = 0; int extra = 0;
+        if (*p == '\n') sk_remote_send_chord(ops, SK_VK_RETURN, 0);
+        else if (sk_remote_char_to_vk(*p, &vk, &extra)) sk_remote_send_chord(ops, vk, extra);
     }
-    return sent_any;
+    return true;
 }
 
-/* Prefer LiSendUtf8TextEvent (full Unicode/PT-BR/ES); fallback to ASCII VK if rejected. */
+/* LiSendUtf8TextEvent first (any script, Cyrillic included); the ASCII key
+ * fallback only when the text is fully representable. A false return leaves
+ * the caller's text untouched so the user can retry. */
 static bool sk_remote_send_text(struct sk_remote_session *rs, const char *text)
 {
     if (!rs || !text || !text[0]) return true;
     unsigned len = (unsigned)strlen(text);
     if (rs->ops.send_utf8 && rs->ops.send_utf8(text, len) == 0) {
+        rs->utf8_queued++;
+        if (rs->ops.confirmed) rs->pc_confirmed = rs->ops.confirmed();
         rs->send_failed = false;
         return true;
     }
+    rs->utf8_rejected++;
     rs->utf8_fallback_used = true;
     if (sk_remote_send_ascii_fallback(&rs->ops, text)) {
+        rs->ascii_queued++;
         rs->send_failed = false;
         return true;
     }
+    rs->ascii_refused++;
     rs->send_failed = true;
     return false;
 }
@@ -234,13 +252,13 @@ static void sk_remote_apply_layout_grid(struct sk_remote_session *rs, bool full_
 {
     if (!rs) return;
     rs->sk.full_pc = full_pc;
-    if (full_pc && rs->sk.page == SK_PAGE_SYMBOLS) rs->sk.page = SK_PAGE_QWERTY;
+    if (full_pc && rs->sk.page == SK_PAGE_SYMBOLS) rs->sk.page = rs->sk.cyrillic ? SK_PAGE_CYRILLIC : SK_PAGE_QWERTY;
     int rows = full_pc ? sk_total_rows(rs->sk.page) : sk_compact_rows(rs->sk.page);
     if (rs->sk.row < 0 || rs->sk.row >= rows) rs->sk.row = full_pc ? 2 : 1;
-    int cols = full_pc ? sk_row_cols(rs->sk.page, rs->sk.row) : sk_compact_cols(rs->sk.page);
+    int cols = full_pc ? sk_row_cols(rs->sk.page, rs->sk.row) : sk_compact_row_cols(rs->sk.page, rs->sk.row);
     if (rs->sk.col < 0 || rs->sk.col >= cols) rs->sk.col = full_pc ? 3 : 2;
     if (rs->sk.right_row < 0 || rs->sk.right_row >= rows) rs->sk.right_row = full_pc ? 2 : 1;
-    int rcols = full_pc ? sk_row_cols(rs->sk.page, rs->sk.right_row) : sk_compact_cols(rs->sk.page);
+    int rcols = full_pc ? sk_row_cols(rs->sk.page, rs->sk.right_row) : sk_compact_row_cols(rs->sk.page, rs->sk.right_row);
     if (rs->sk.right_col < 0 || rs->sk.right_col >= rcols) rs->sk.right_col = full_pc ? 8 : 7;
 }
 
@@ -261,7 +279,9 @@ static void sk_remote_apply_prefs(struct sk_remote_session *rs, int kb_style, in
     rs->revision++;
 }
 
-static void sk_remote_open(struct sk_remote_session *rs, enum sk_target target, int lang,
+/* ui_language: the effective interface language (enum config_language). It
+ * picks the first layout (ЙЦУКЕН for Russian) and the suggestion dictionary. */
+static void sk_remote_open(struct sk_remote_session *rs, enum sk_target target, int ui_language,
                            const struct sk_remote_ops *ops)
 {
     /* Preserve user's last layout, send_mode, and learned dictionary across openings. */
@@ -281,10 +301,11 @@ static void sk_remote_open(struct sk_remote_session *rs, enum sk_target target, 
     rs->toolbar_focused = false;
     rs->toolbar_index = 0;
     if (ops) rs->ops = *ops;
-    sk_init(&rs->sk, SK_MODE_TEXT, lang,
+    sk_init(&rs->sk, SK_MODE_TEXT, SK_LANG_EN,
             target == SK_TARGET_REMOTE_GAME ? "Game Keyboard" : "Desktop Keyboard",
             saved_mode == SK_SEND_DIRECT ? "Direct Typing" : "Compose & Send",
             "", SK_TEXT_MAX, &rs->user_dict);
+    sk_configure_language(&rs->sk, ui_language);
     bool full_pc = saved_layout == SK_LAYOUT_FULL ? true
                  : saved_layout == SK_LAYOUT_COMPACT ? false
                  : saved_full_pc;
@@ -293,7 +314,7 @@ static void sk_remote_open(struct sk_remote_session *rs, enum sk_target target, 
     rs->sk.col = full_pc ? 5 : 4;
     rs->sk.right_row = full_pc ? 2 : 1;
     rs->sk.right_col = full_pc ? 8 : 7;
-    rs->sk.predictions_enabled = (rs->send_mode == SK_SEND_COMPOSE);
+    rs->sk.predictions_enabled = (rs->send_mode == SK_SEND_COMPOSE) && !rs->sk.no_dictionary;
     sk_refresh_suggestions(&rs->sk);
     rs->revision++;
 }
@@ -454,8 +475,12 @@ static bool sk_remote_step(struct sk_remote_session *rs, const struct sk_pad *pa
     }
 
     if (res == SK_RESULT_ACCEPTED) {
-        if (rs->send_mode == SK_SEND_COMPOSE && rs->sk.text[0])
-            sk_remote_send_text(rs, rs->sk.text);
+        /* Compose: close only once the text was accepted; on failure keep the
+         * composition so the user can retry (Start) or cancel (B). */
+        if (rs->send_mode == SK_SEND_COMPOSE && rs->sk.text[0] && !sk_remote_send_text(rs, rs->sk.text)) {
+            rs->revision++;
+            return true;
+        }
         sk_remote_close(rs);
         return false;
     }

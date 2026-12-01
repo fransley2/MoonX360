@@ -9,7 +9,9 @@
 #include "wake.h"
 #include "performance.h"
 #include "platform.h"
+#include "config.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,20 +34,32 @@
 #define UNIQUE_ID "0123456789ABCDEF"
 #define DEVICE_NAME "xbox360"
 #define TIMEOUT_MS 10000
-#define PAIR_TIMEOUT_MS (5 * 60 * 1000)   /* waits for the PIN to be typed on the PC */
+#define PAIR_TIMEOUT_MS 60000   /* waits for the PIN to be typed on the PC */
 
 static const struct client_identity *ident;
 static char cert_hex[8192];
 static char last_error[256];
 static enum gs_error_code last_error_kind;
+static const char *pairing_stage;
+const char *gs_pairing_stage(void){return pairing_stage?pairing_stage:"PAIRING";}
+static int last_http_status;
+static uint32_t last_request_ms;
+void gs_request_diagnostics(int *status,uint32_t *elapsed)
+{
+    *status=last_http_status;
+    *elapsed=last_request_ms;
+}
 static volatile int *request_cancel;
 void gs_set_request_cancel(volatile int *cancel){request_cancel=cancel;}
 enum gs_error_code gs_error_kind(void){return last_error_kind;}
 
 
+static const char *(*error_translate)(const char *english);
+void gs_set_error_translator(const char *(*translate)(const char *english)){error_translate=translate;}
+/* The English format is the catalog key; the host's own text (arg) is kept. */
 static void set_error(const char *fmt, const char *arg)
 {
-    snprintf(last_error, sizeof(last_error), fmt, arg ? arg : "");
+    snprintf(last_error, sizeof(last_error), error_translate ? error_translate(fmt) : fmt, arg ? arg : "");
 }
 
 const char *gs_error(void)
@@ -159,6 +173,13 @@ static bool xml_span_identity(const char *begin,const char *end,char out[80])
     if(!n || n>=80)return false;memcpy(out,s,n);out[n]=0;return wake_identity_valid(out);
 }
 
+/* status_code of the XML root, or -1 when absent. */
+static int xml_root_status(const char *doc)
+{
+    const char *p = doc ? strstr(doc, "status_code=\"") : NULL;
+    return p ? atoi(p + 13) : -1;
+}
+
 /* Checks <root status_code="200" ...>; records status_message otherwise. */
 static bool xml_status_ok(const char *doc)
 {
@@ -198,6 +219,64 @@ static bool xml_status_ok(const char *doc)
     return true;
 }
 
+static bool peer_path(const char *uuid,char path[36])
+{
+    if(!wake_identity_valid(uuid))return false;
+    char key[80];size_t size=strlen(uuid);
+    for(size_t i=0;i<size;i++)key[i]=(uuid[i]>='A' && uuid[i]<='Z')?uuid[i]+'a'-'A':uuid[i];
+    unsigned char digest[32];
+    if(mbedtls_sha256_ret((const unsigned char*)key,size,digest,0)!=0)return false;
+    /* Keep the filename, including the recovery suffix, within FATX limits. */
+    memcpy(path,"hp-",3);bytes_to_hex(digest,path+3,16);
+    return true;
+}
+
+/* A one-byte record is an explicit, recoverable reset for just this UUID. */
+static int read_peer_record(const char *path,unsigned char peer[32])
+{
+    size_t len=0;
+    errno=0;char *stored=storage_read(path,&len);
+    if(!stored)return errno==ENOENT?0:-1;
+    int result=(len==32)?1:(len==1 && !stored[0])?0:-1;
+    if(result==1)memcpy(peer,stored,32);
+    free(stored);
+    return result;
+}
+
+static bool peer_matches_record(const char *uuid,const unsigned char *peer)
+{
+    char path[36];unsigned char stored[32];
+    if(!peer_path(uuid,path))return false;
+    int status=read_peer_record(path,stored);
+    return status==0 || (status==1 && !memcmp(stored,peer,32));
+}
+
+bool gs_remember_peer(const struct gs_server *srv)
+{
+    char path[36];unsigned char stored[32];
+    if(!srv->peer_known || !peer_path(srv->uuid,path))return false;
+    int status=read_peer_record(path,stored);
+    if(status!=0)return status==1 && !memcmp(stored,srv->peer,32);
+    return storage_write(path,srv->peer,sizeof(srv->peer));
+}
+
+bool gs_reset_saved_peer(const char *uuid)
+{
+    char path[36];const unsigned char reset=0;
+    return peer_path(uuid,path) && storage_write(path,&reset,sizeof(reset));
+}
+
+bool gs_use_saved_peer(struct gs_server *srv,const char *uuid)
+{
+    char path[36];
+    srv->peer_known=false;
+    if(!uuid || !*uuid)return true;
+    if(!peer_path(uuid,path))return false;
+    int status=read_peer_record(path,srv->peer);
+    srv->peer_known=status==1;
+    return status>=0;
+}
+
 static bool request(struct gs_server *srv, bool https, const char *path_and_query, int timeout_ms,
                     struct http_response *resp)
 {
@@ -205,11 +284,39 @@ static bool request(struct gs_server *srv, bool https, const char *path_and_quer
     last_error_kind=GS_ERROR_NONE;last_error[0]=0;
     char request_log[256];size_t endpoint=strcspn(path_and_query,"?");if(endpoint>40)endpoint=40;
     snprintf(request_log,sizeof(request_log),"[HOST] request endpoint=%.*s host=%s app=%d cancel=%d\n",(int)endpoint,path_and_query,srv->uuid,srv->current_game,cancel?plat_atomic_load(cancel):0);plat_log(request_log);
-    if (!http_get_cancel(srv->address, https ? srv->https_port : srv->http_port, https, path_and_query,
-                  ident, timeout_ms, cancel, resp)) {
+    uint32_t begun=plat_now_ms();
+    bool ok=https?http_get_peer(srv->address,srv->https_port,path_and_query,ident,timeout_ms,cancel,srv->peer_known?srv->peer:NULL,resp):
+                  http_get_cancel(srv->address,srv->http_port,false,path_and_query,ident,timeout_ms,cancel,resp);
+    last_request_ms=plat_now_ms()-begun;
+    last_http_status=ok?resp->status:0;
+    if (!ok) {
+        if(https && resp->identity_changed){
+            last_error_kind=GS_ERROR_IDENTITY;
+            set_error("This PC's certificate changed.",NULL);
+            return false;
+        }
         last_error_kind=cancel && plat_atomic_load(cancel)?GS_ERROR_CANCELLED:GS_ERROR_UNREACHABLE;
+        if(last_error_kind!=GS_ERROR_CANCELLED && plat_now_ms()-begun>=(uint32_t)timeout_ms)
+            last_error_kind=GS_ERROR_TIMEOUT;
         set_error(last_error_kind==GS_ERROR_CANCELLED?"Connection cancelled":"Could not reach this PC on the local network.", NULL);
         return false;
+    }
+    /* Sunshine/Apollo answer an unpaired client's HTTPS serverinfo with HTTP 200
+     * and <root status_code="401">, without a uniqueid. That is "pairing
+     * required", not a changed certificate: leave it to load_serverinfo so the
+     * plain-HTTP fallback runs. Pin only a successful XML response. */
+    if(https && resp->status==200 && !srv->peer_known && !strncmp(path_and_query,"/serverinfo?",12) &&
+       xml_root_status(resp->body)==200) {
+        char *uuid=xml_get(resp->body,"uniqueid");
+        bool match=resp->peer_known && uuid && peer_matches_record(uuid,resp->peer);
+        free(uuid);
+        if(!match){
+            http_response_free(resp);
+            last_error_kind=GS_ERROR_IDENTITY;
+            set_error("This PC's certificate changed.",NULL);
+            return false;
+        }
+        memcpy(srv->peer,resp->peer,sizeof(srv->peer));srv->peer_known=true;
     }
     snprintf(request_log,sizeof(request_log),"[HOST] response endpoint=%.*s host=%s status=%d\n",(int)endpoint,path_and_query,srv->uuid,resp->status);plat_log(request_log);
     if (resp->status != 200) {
@@ -234,10 +341,10 @@ bool gs_init(const struct client_identity *id)
 {
     size_t len = strlen(id->cert_pem);
 
-    ident = id;
-    if (len * 2 + 1 > sizeof(cert_hex))
+    if (len > (sizeof(cert_hex)-1)/2)
         return false;
     bytes_to_hex((const unsigned char *)id->cert_pem, cert_hex, len);
+    ident=id;
     return true;
 }
 
@@ -341,9 +448,8 @@ bool gs_server_info_port(struct gs_server *srv,const char *address,unsigned shor
      */
     uint32_t info_deadline=plat_now_ms()+(uint32_t)(timeout_ms>0?timeout_ms:4800);
     unsigned short attempted_https_port=srv->https_port;
-    if (load_serverinfo(srv, true)) {
-        srv->paired = true;
-    } else {
+    if (!load_serverinfo(srv, true)) {
+        if(last_error_kind==GS_ERROR_IDENTITY)return false;
         if((srv->cancel && plat_atomic_load(srv->cancel)) || (request_cancel && plat_atomic_load(request_cancel)))return false;
         int32_t remaining=(int32_t)(info_deadline-plat_now_ms());if(remaining<=0)return false;
         srv->info_timeout_ms=remaining;
@@ -356,8 +462,10 @@ bool gs_server_info_port(struct gs_server *srv,const char *address,unsigned shor
         if(srv->https_port!=attempted_https_port && remaining>0 &&
            (!srv->cancel || !plat_atomic_load(srv->cancel)) && (!request_cancel || !plat_atomic_load(request_cancel))) {
             struct gs_server plain=*srv;srv->info_timeout_ms=remaining;
-            if(load_serverinfo(srv,true))srv->paired=true;
-            else *srv=plain;
+            if(!load_serverinfo(srv,true)){
+                if(last_error_kind==GS_ERROR_IDENTITY)return false;
+                *srv=plain;
+            }
         }
     }
 
@@ -421,7 +529,8 @@ static bool pair_step(struct gs_server *srv, bool https, const char *query, int 
     ok = paired && strcmp(paired, "1") == 0;
     free(paired);
     if (!ok) {
-        set_error("Pairing was rejected (wrong PIN?)", NULL);
+        last_error_kind=GS_ERROR_PAIRING;
+        set_error("Pairing was rejected.", NULL);
         http_response_free(r);
     }
     return ok;
@@ -432,6 +541,7 @@ bool gs_pair(struct gs_server *srv, const char *pin)
     const size_t url_max = 16384;
     char *url = (char *)malloc(url_max);
     char uuid[37], *s;
+    unsigned char candidate_peer[32];
     unsigned char salt[16], aes_key[32], salt_pin[20];
     unsigned char challenge[16], challenge_enc[16];
     unsigned char resp_enc[64], resp_dec[64];
@@ -441,13 +551,19 @@ bool gs_pair(struct gs_server *srv, const char *pin)
     char hex[512];
     struct http_response r = { 0 };
     mbedtls_x509_crt server_cert;
-    size_t sig_len, plaincert_len, ps_len, cr_len;
+    size_t sig_len, plaincert_len, ps_len, cr_len, response_bytes;
     int hash_len = srv->server_major_version >= 7 ? 32 : 20;
     bool ok = false;
 
-    mbedtls_x509_crt_init(&server_cert);
-    if (url == NULL)
+    pairing_stage="PAIRING_PREPARE";
+    if(!url || !ident || !pin || strlen(pin)!=4 || strspn(pin,"0123456789")!=4 ||
+       !wake_identity_valid(srv->uuid)){
+        free(url);
+        last_error_kind=GS_ERROR_PAIRING;
+        set_error("Pairing could not start. Check the selected PC and client certificate.",NULL);
         return false;
+    }
+    mbedtls_x509_crt_init(&server_cert);
 
     if (srv->paired) {
         /* A repeated action must not revoke a working certificate. */
@@ -456,6 +572,7 @@ bool gs_pair(struct gs_server *srv, const char *pin)
         return true;
     }
 
+    pairing_stage="PAIRING_WAIT_PIN";
     /* 1. Send our cert with a salt; the host shows a PIN prompt. */
     crypto_random(salt, sizeof(salt));
     bytes_to_hex(salt, hex, sizeof(salt));
@@ -482,12 +599,20 @@ bool gs_pair(struct gs_server *srv, const char *pin)
         set_error("Could not parse the host's certificate", NULL);
         goto out;
     }
+    if(mbedtls_sha256_ret(server_cert.raw.p,server_cert.raw.len,candidate_peer,0)!=0 ||
+       !peer_matches_record(srv->uuid,candidate_peer) ||
+       (srv->peer_known && memcmp(srv->peer,candidate_peer,sizeof(candidate_peer)))) {
+        last_error_kind=GS_ERROR_IDENTITY;
+        set_error("This PC's certificate changed.",NULL);
+        goto out;
+    }
 
     /* AES key = first 16 bytes of hash(salt || PIN). */
     memcpy(salt_pin, salt, 16);
     memcpy(salt_pin + 16, pin, 4);
     hash_for_version(srv->server_major_version, salt_pin, sizeof(salt_pin), aes_key);
 
+    pairing_stage="PAIRING_VERIFY_PIN";
     /* 2. Encrypted random challenge. */
     crypto_random(challenge, sizeof(challenge));
     aes_ecb(aes_key, true, challenge, challenge_enc, sizeof(challenge));
@@ -499,7 +624,8 @@ bool gs_pair(struct gs_server *srv, const char *pin)
         goto out;
     s = xml_get(r.body, "challengeresponse");
     http_response_free(&r);
-    if (s == NULL || strlen(s) / 2 > sizeof(resp_enc)) {
+    response_bytes=((size_t)hash_len+16u+15u)&~15u;
+    if (s == NULL || strlen(s) != response_bytes*2 || strspn(s,"0123456789abcdefABCDEF")!=response_bytes*2) {
         free(s);
         set_error("Bad challenge response from host", NULL);
         goto out;
@@ -507,7 +633,7 @@ bool gs_pair(struct gs_server *srv, const char *pin)
     memset(resp_enc, 0, sizeof(resp_enc));
     hex_to_bytes(s, resp_enc, sizeof(resp_enc));
     free(s);
-    aes_ecb(aes_key, false, resp_enc, resp_dec, sizeof(resp_enc));
+    aes_ecb(aes_key, false, resp_enc, resp_dec, response_bytes);
 
     /* 3. hash(server challenge || our cert signature || client secret). */
     crypto_random(client_secret, sizeof(client_secret));
@@ -530,7 +656,8 @@ bool gs_pair(struct gs_server *srv, const char *pin)
         goto out;
     s = xml_get(r.body, "pairingsecret");
     http_response_free(&r);
-    if (s == NULL || strlen(s) / 2 <= 16) {
+    if (s == NULL || strlen(s) / 2 <= 16 || (strlen(s)&1) ||
+        strspn(s,"0123456789abcdefABCDEF")!=strlen(s)) {
         free(s);
         set_error("Bad pairing secret from host", NULL);
         goto out;
@@ -555,6 +682,24 @@ bool gs_pair(struct gs_server *srv, const char *pin)
         }
     }
 
+    /* The signed secret must also prove knowledge of the PIN-derived key.
+     * Moonlight Qt nvpairingmanager.cpp uses this same challenge binding. */
+    free(cr_buf);cr_buf=NULL;
+    sig_len=server_cert.MBEDTLS_PRIVATE(sig).len;
+    cr_len=sizeof(challenge)+sig_len+16;
+    cr_buf=(unsigned char *)malloc(cr_len);
+    if(!cr_buf)goto out;
+    memcpy(cr_buf,challenge,sizeof(challenge));
+    memcpy(cr_buf+sizeof(challenge),server_cert.MBEDTLS_PRIVATE(sig).p,sig_len);
+    memcpy(cr_buf+sizeof(challenge)+sig_len,pairing_secret,16);
+    hash_for_version(srv->server_major_version,cr_buf,cr_len,hash);
+    if(memcmp(resp_dec,hash,hash_len)){
+        last_error_kind=GS_ERROR_PAIRING;
+        set_error("The PC did not accept this PIN.",NULL);
+        goto out;
+    }
+
+    pairing_stage="PAIRING_AUTHORIZE";
     /* 4. Send our secret signed with our key. */
     {
         unsigned char h[32];
@@ -567,10 +712,10 @@ bool gs_pair(struct gs_server *srv, const char *pin)
         mbedtls_sha256(client_secret, sizeof(client_secret), h, 0);
 #if MBEDTLS_VERSION_MAJOR >= 3
         if (mbedtls_pk_sign((mbedtls_pk_context *)&ident->key, MBEDTLS_MD_SHA256, h, 32, signature,
-                            MBEDTLS_PK_SIGNATURE_MAX_SIZE, &olen, mbedtls_ctr_drbg_random, crypto_drbg()) != 0) {
+                            MBEDTLS_PK_SIGNATURE_MAX_SIZE, &olen, crypto_rng_callback, crypto_drbg()) != 0) {
 #else
         if (mbedtls_pk_sign((mbedtls_pk_context *)&ident->key, MBEDTLS_MD_SHA256, h, 32, signature,
-                            &olen, mbedtls_ctr_drbg_random, crypto_drbg()) != 0) {
+                            &olen, crypto_rng_callback, crypto_drbg()) != 0) {
 #endif
             set_error("Signing failed", NULL);
             goto out;
@@ -598,24 +743,31 @@ bool gs_pair(struct gs_server *srv, const char *pin)
         goto out;
     http_response_free(&r);
 
+    pairing_stage="PAIRING_VERIFY_TLS";
     /* 5. Confirm over HTTPS with our client certificate. */
+    memcpy(srv->peer,candidate_peer,sizeof(candidate_peer));srv->peer_known=true;
     make_uuid(uuid);
     snprintf(url, url_max, "/pair?uniqueid=%s&uuid=%s&devicename=%s&updateState=1&phrase=pairchallenge",
              UNIQUE_ID, uuid, DEVICE_NAME);
     if (!pair_step(srv, true, url, TIMEOUT_MS, &r))
         goto out;
     http_response_free(&r);
+    if((srv->cancel && plat_atomic_load(srv->cancel)) ||
+       (request_cancel && plat_atomic_load(request_cancel))) {
+        last_error_kind=GS_ERROR_CANCELLED;
+        goto out;
+    }
+    pairing_stage="PAIRING_SAVE";
+    if(!gs_remember_peer(srv)){
+        last_error_kind=GS_ERROR_PAIRING;
+        set_error("The PC approved pairing, but its certificate could not be saved.",NULL);
+        goto out;
+    }
 
     srv->paired = true;
     ok = true;
 
 out:
-    if (!ok) {
-        char failure[sizeof(last_error)];
-        memcpy(failure,last_error,sizeof(failure));
-        gs_unpair(srv);
-        memcpy(last_error,failure,sizeof(last_error));
-    }
     mbedtls_x509_crt_free(&server_cert);
     free(url);
     free(plaincert);
@@ -658,6 +810,12 @@ int gs_applist(struct gs_server *srv, struct gs_app *apps, int max_apps)
         return -1;
     }
 
+    if(!strstr(r.body,"<root") || !strstr(r.body,"</root>")) {
+        last_error_kind=GS_ERROR_PROTOCOL;
+        set_error("The PC sent an invalid application list.",NULL);
+        http_response_free(&r);
+        return -1;
+    }
     p = r.body;
     while(n<max_apps) {
         const char *begin=strstr(p,"<App>");if(!begin)break;begin+=5;
@@ -688,6 +846,12 @@ int gs_applist(struct gs_server *srv, struct gs_app *apps, int max_apps)
         bool duplicate=false;for(int j=i+1;j<n;j++)if(apps[j].uuid[0] && wake_identity(apps[i].uuid,apps[j].uuid))duplicate=true;
         if(duplicate){char uuid[80];strcpy(uuid,apps[i].uuid);for(int j=i;j<n;j++)if(apps[j].uuid[0] && wake_identity(uuid,apps[j].uuid))apps[j].uuid[0]=0;}
     }
+    if(n==0 && strstr(r.body,"<App>")) {
+        last_error_kind=GS_ERROR_PROTOCOL;
+        set_error("The PC sent an invalid application list.",NULL);
+        http_response_free(&r);
+        return -1;
+    }
     srv->metadata.caps.stable_app_uuid=false;
     for(int i=0;i<n;i++)if(apps[i].uuid[0])srv->metadata.caps.stable_app_uuid=true;
     http_response_free(&r);
@@ -710,6 +874,11 @@ bool gs_launch(struct gs_server *srv, STREAM_CONFIGURATION *cfg, int app_id, boo
     if (!load_serverinfo(srv,true))
         return false;
     if(!wake_identity_valid(expected_host) || !wake_identity_valid(srv->uuid) || !wake_identity(expected_host,srv->uuid)){last_error_kind=GS_ERROR_IDENTITY;set_error("The PC at this IP has a different identity. Choose the intended PC again in Hosts.",NULL);return false;}
+    if(!srv->paired) {
+        last_error_kind=GS_ERROR_PAIRING;
+        set_error("Pair this console on the PC before starting an app.",NULL);
+        return false;
+    }
     if (srv->current_game && srv->current_game != app_id) {
         last_error_kind=GS_ERROR_APP_MISSING;
         set_error("Another app is running on the PC. Return to the app list to select or close it.",NULL);
@@ -783,6 +952,11 @@ bool gs_quit(struct gs_server *srv)
     if(!load_serverinfo(srv,true))return false;
     if(!wake_identity_valid(expected_host) || !wake_identity_valid(srv->uuid) || !wake_identity(expected_host,srv->uuid)){last_error_kind=GS_ERROR_IDENTITY;set_error("The PC at this IP has a different identity. Choose the intended PC again in Hosts.",NULL);return false;}
     if(!srv->current_game)return true;
+    if(!srv->paired) {
+        last_error_kind=GS_ERROR_PAIRING;
+        set_error("Pair this console on the PC before stopping an app.",NULL);
+        return false;
+    }
     if(requested_app && srv->current_game!=requested_app){last_error_kind=GS_ERROR_APP_MISSING;set_error("The running app changed. Refresh the library before stopping it.",NULL);return false;}
     make_uuid(uuid);
     snprintf(path, sizeof(path), "/cancel?uniqueid=%s&uuid=%s", UNIQUE_ID, uuid);
@@ -862,7 +1036,7 @@ bool gs_app_art(struct gs_server *srv, int app_id, unsigned char **data, size_t 
     snprintf(path, sizeof(path), "/appasset?uniqueid=%s&uuid=%s&appid=%d&AssetType=2&AssetIdx=0",
              UNIQUE_ID, uuid, app_id);
     /* Independent response/error storage: never overwrite a simultaneous launch error. */
-    if (!http_get_cancel(srv->address,srv->https_port,true,path,ident,2000,srv->cancel,&r)) {
+    if (!http_get_peer(srv->address,srv->https_port,path,ident,2000,srv->cancel,srv->peer_known?srv->peer:NULL,&r)) {
         if(perf_enabled()){char line[128];snprintf(line,sizeof(line),"[ART] app=%d HTTPS request failed port=%d\n",app_id,srv->https_port);plat_log(line);}
         return false;
     }
