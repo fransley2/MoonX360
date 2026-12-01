@@ -606,7 +606,7 @@ eb042949	Threads de décodage H.264. Quatre par défaut ; trois en utilisent un 
 d4c2792a	Masqué
 abec2970	Haute qualité (expérimental)
 1009312e	Historique et performances
-015d6a97	Maintenez Start + LB 350 ms pour appuyer sur le bouton Xbox/Guide de votre PC. Le bouton Guide de la console ne change pas.
+7d9eb12b	Maintenez Start + RB 250 ms pour appuyer sur le bouton Xbox/Guide de votre PC. Le bouton Guide de la console ne change pas.
 30cd206c	Maintenir 2 secondes sur une manette. L3/R3 = clic des sticks. Le raccourci complet est traité localement ; l'appli continue sur le PC.
 3f5bb4b7	Âge de l'élément au retrait de la file
 70f8bb9a	Accueil
@@ -864,7 +864,7 @@ e01fa717	Hors ligne
 c47bb88f	Plus ancien
 39cf9aef	Âge de l'élément le plus ancien en file
 e0049a66	Activé
-53c31186	Activé (Start + LB, 350 ms)
+e7034b30	Activé (Start + RB, 250 ms)
 abab27e8	Activé par défaut quand l'intégration est active.
 88ffb706	Activé supprime lueurs, ombres et fonds animés. Recommandé pour CRT.
 3827ccfe	Activé change le focus et le fond d'écran immédiatement.

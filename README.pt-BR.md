@@ -245,7 +245,7 @@ Valores exatos conforme [`src/config.c`](src/config.c):
 | **Durante o Stream** | `Back + L3` | Abrir / fechar o **Menu Rápido** |
 | | `Back + R3` | Alternar **Modo Desktop / Mouse** |
 | | `LB + RB + L3 + R3` *(segurar 2 s)* | **Desconectar** mantendo o jogo no PC (atalho alternativo `Back + Start + LB + RB` nas Configurações) |
-| | `Start + LB` *(segurar 350 ms)* | **Botão Guide do PC** (`SPECIAL_FLAG` para Steam / Xbox Game Bar) |
+| | `Start + RB` *(toque ou segure por 250 ms)* | **Botão Guide do PC** (`SPECIAL_FLAG` para Steam / Xbox Game Bar) |
 | | `Back + LB + RB + X` | Alternar **Painel de Desempenho** (`Desligado` → `Básico` → `Detalhado` → `Desenvolvedor`) |
 | | Menu Rápido → `Atualizar imagem` | Solicitar novo quadro-chave IDR (**Picture Refresh**) |
 | | Menu Rápido → `Y` ou `Teclado` | Abrir **Smart Virtual Keyboard** |

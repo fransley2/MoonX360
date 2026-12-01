@@ -38,6 +38,6 @@ flowchart LR
 - **Frame Pacing (`FRAME_PACING_LATEST_WINS`):** Enabled by default (`E9`), selecting the latest decoded frame prior to VBlank to minimize queue lag.
 
 ### Input, Desktop Mode & Audio (`xdk/src/input_xdk.cpp`, `src/desktop_input.h`, `xdk/src/audio_xdk.cpp`)
-- **Controller Thread (`E7`):** Dedicated `1 ms` `XInputGetState` thread pinned to Xenon hardware thread `0` (`XDK_INPUT_HW_THREAD=0`) with staggered `100 ms` disconnected-port re-probing and optional `Start + LB` (`350 ms`) PC Guide button emulation.
+- **Controller Thread (`E7`):** Dedicated `1 ms` `XInputGetState` thread pinned to Xenon hardware thread `0` (`XDK_INPUT_HW_THREAD=0`) with staggered `100 ms` disconnected-port re-probing and optional `Start + RB` (`250 ms`) PC Guide button emulation.
 - **Desktop Mode:** Radial stick deadzone (`desktop_stick_vector`), progressive low-deflection curve, `125 Hz` (`8 ms`) subpixel accumulation, and integrated 5-row Smart Virtual Keyboard (`src/ui/smart_keyboard.h`).
 - **Audio:** Opus `1.5.2` decoding to XAudio2 (`Stereo` default, optional `5.1` request with automatic stereo fallback).

@@ -606,7 +606,7 @@ eb042949	H.264-Dekodier-Threads. Standard ist vier; drei nutzen einen pro physis
 d4c2792a	Versteckt
 abec2970	Hohe Qualität (experimentell)
 1009312e	Verlauf und Leistung
-015d6a97	Start + LB 350 ms halten, um die Xbox-/Guide-Taste auf dem PC zu drücken. Die Guide-Taste der Konsole bleibt unverändert.
+7d9eb12b	Start + RB 250 ms halten, um die Xbox-/Guide-Taste auf dem PC zu drücken. Die Guide-Taste der Konsole bleibt unverändert.
 30cd206c	2 Sekunden auf einem Controller halten. L3/R3 = Sticks drücken. Das Kürzel wird lokal verarbeitet; die App läuft auf dem PC weiter.
 3f5bb4b7	Alter beim Entnehmen aus der Warteschlange
 70f8bb9a	Start
@@ -864,7 +864,7 @@ e01fa717	Offline
 c47bb88f	Älteste
 39cf9aef	Alter des ältesten Eintrags in der Warteschlange
 e0049a66	An
-53c31186	An (Start + LB, 350 ms)
+e7034b30	An (Start + RB, 250 ms)
 abab27e8	Standardmäßig an, wenn die Integration aktiv ist.
 88ffb706	An entfernt Leuchten, Schatten und animierte Hintergründe. Für CRT empfohlen.
 3827ccfe	An wechselt Fokus und Hintergrundbild sofort.

@@ -606,7 +606,7 @@ eb042949	Threads de decodificação H.264. Quatro é o padrão; três usam um po
 d4c2792a	Oculto
 abec2970	Alta qualidade (Experimental)
 1009312e	Histórico e desempenho
-015d6a97	Segure Start + LB por 350 ms para pressionar o botão Xbox/Guide no PC. O botão Guide do console permanece inalterado.
+7d9eb12b	Segure Start + RB por 250 ms para pressionar o botão Xbox/Guide no PC. O botão Guide do console permanece inalterado.
 30cd206c	Segure o atalho por 2 segundos em um único controle. L3/R3 são os cliques nos analógicos. O atalho é local; o app continua aberto no PC.
 3f5bb4b7	Idade do item ao sair da fila
 70f8bb9a	Início
@@ -864,7 +864,7 @@ e01fa717	Desconectado
 c47bb88f	Mais antigo
 39cf9aef	Idade do item mais antigo na fila
 e0049a66	Ativado
-53c31186	Ativado (Start + LB, 350 ms)
+e7034b30	Ativado (Start + RB, 250 ms)
 abab27e8	Ligado por padrão quando a integração está ativa.
 88ffb706	Ligado omite brilhos, sombras e fundos animados. Recomendado para CRT.
 3827ccfe	Ativado muda o foco e o fundo imediatamente.

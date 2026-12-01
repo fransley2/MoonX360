@@ -606,7 +606,7 @@ eb042949	Thread di decodifica H.264. Quattro è il predefinito; tre ne usano uno
 d4c2792a	Nascosto
 abec2970	Alta qualità (sperimentale)
 1009312e	Cronologia e prestazioni
-015d6a97	Tieni premuti Start + LB per 350 ms per premere il pulsante Xbox/Guide sul PC. Il pulsante Guide della console non cambia.
+7d9eb12b	Tieni premuti Start + RB per 250 ms per premere il pulsante Xbox/Guide sul PC. Il pulsante Guide della console non cambia.
 30cd206c	Tieni premuto 2 secondi su un controller. L3/R3 significa premere le levette. La scorciatoia completa è gestita localmente; l'app continua sul PC.
 3f5bb4b7	Età dell'elemento all'uscita dalla coda
 70f8bb9a	Home
@@ -864,7 +864,7 @@ e01fa717	Offline
 c47bb88f	Più vecchio
 39cf9aef	Età dell'elemento più vecchio in coda
 e0049a66	Attivo
-53c31186	Attivo (Start + LB, 350 ms)
+e7034b30	Attivo (Start + RB, 250 ms)
 abab27e8	Attivo di default quando l'integrazione è attiva.
 88ffb706	Attivo disattiva bagliori, ombre e sfondi animati. Consigliato per CRT.
 3827ccfe	Attivo cambia focus e sfondo immediatamente.

@@ -45,7 +45,7 @@ struct config {
     bool vsync;
     bool sops;          /* let the host change its resolution to match */
     int quit_combo;     /* 0: LB+RB+L3+R3; 1: legacy combo, both held 2 s */
-    bool pc_guide_enabled; /* Start + LB held 350 ms -> PC SPECIAL_FLAG; default true */
+    bool pc_guide_enabled; /* Start + RB held 250 ms -> PC SPECIAL_FLAG; default true */
     int mouse_speed,mouse_acceleration,mouse_scroll_ms; /* global input options */
     struct desktop_options desktop;
     bool desktop_start;

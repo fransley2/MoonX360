@@ -36,7 +36,7 @@ All controller bindings below are verified directly against `src/app.c`, `src/qu
 | **Switch Developer Overlay Page** | `X` (in Quick Menu on Performance row) | Toggles Developer page 1 / page 2 |
 | **Open Virtual Smart Keyboard** | `Y` (in Quick Menu) or Quick Menu → **Keyboard** | Opens the 5-row full PC Smart Keyboard over the stream |
 | **Request Picture Refresh (IDR)** | Quick Menu → **Refresh picture** | Forces a fresh H.264 keyframe from the host |
-| **PC Guide Button** | Hold `Start + LB` (`350 ms`) | Sends Moonlight `SPECIAL_FLAG` (Steam Big Picture / Xbox Game Bar) without opening Xbox 360 Guide; toggleable in **Settings → Controller → Shortcuts** |
+| **PC Guide Button** | Tap `Start + RB` or hold for 250 ms | Sends Moonlight `SPECIAL_FLAG` (Steam Big Picture / Xbox Game Bar) without opening Xbox 360 Guide; toggleable in **Settings → Controller → Shortcuts** |
 | **Disconnect (Keep PC App Running)** | Hold `LB + RB + L3 + R3` (`2 s`) | Returns to MoonX360; alternative legacy combo `Back + Start + LB + RB` selectable in **Settings → Controller** |
 | **Xbox 360 System Guide** | `Guide` button | Safely suspends Desktop Mode / mouse state while Xbox system blade is open |
 

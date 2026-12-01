@@ -407,6 +407,17 @@ static DWORD WINAPI input_stream_main(LPVOID arg)
         }
         if(launch_neutral && !cover_input && !any)launch_neutral=false;
         if(overlay)for(int i=0;i<MAX_PADS;i++)if((pads[i].buttons&overlay_combo)==overlay_combo){remote.suppress[i]=true;bool present=pads[i].present;memset(pads+i,0,sizeof(pads[i]));pads[i].present=present;}
+        bool guide_enabled_now=InterlockedCompareExchange(&pc_guide_enabled,0,0)!=0;
+        uint32_t guide_hold_now=(uint32_t)InterlockedCompareExchange(&pc_guide_hold_ms,0,0);
+        for(int i=0;i<MAX_PADS;i++) {
+            bool desktop_blocks_guide=desktop.enabled && (desktop.view || desktop.neutral || desktop.owner!=i);
+            bool guide_blocked=guide || local || block_launch || overlay || shortcut_fired ||
+                InterlockedCompareExchange(&quit_requested,0,0)!=0 || shortcut_consumed[i] ||
+                desktop_blocks_guide || mouse_chord ||
+                (!desktop.enabled && (remote.mouse[i] || remote.suppress[i]));
+            input_guide_step(&pc_guide,&pads[i].buttons,i,raw_buttons[i],raw_present[i],
+                guide_blocked,started,guide_enabled_now,guide_hold_now);
+        }
         if(desktop.enabled && !local && !guide){
             if(desktop.view==DESK_KEYBOARD && !remote_kb_was_view) {
                 /* The effective interface language picks the first layout and
@@ -430,6 +441,7 @@ static DWORD WINAPI input_stream_main(LPVOID arg)
             remote_kb_was_view=(desktop.view==DESK_KEYBOARD);
             if(desktop.owner>=0){
                 struct pad owner=pads[desktop.owner];if(!physical_connected[desktop.owner])owner.present=false;
+                owner.buttons&=~SPECIAL_FLAG;
                 if(process_kb && (owner.buttons || desktop.view || desktop.neutral || !owner.present))remote_keys(&remote,keys,false);
                 if(desktop.view==DESK_KEYBOARD && remote_kb.active) {
                     if(!owner.present) {
@@ -456,8 +468,14 @@ static DWORD WINAPI input_stream_main(LPVOID arg)
                     desktop_step(&desktop,&owner,started,input_exit_mask(stream_settings.quit_combo));
                 }
             }
-            /* All controllers neutral in Desktop Mode: no Steam double input. */
-            for(int i=0;i<MAX_PADS;i++){bool present=pads[i].present;memset(pads+i,0,sizeof(pads[i]));pads[i].present=present;}
+            /* Forward only an explicit PC Guide from the Desktop owner. */
+            for(int i=0;i<MAX_PADS;i++) {
+                bool present=pads[i].present;
+                int pc_guide_button=i==desktop.owner && !desktop.view && !desktop.neutral
+                    ? pads[i].buttons&SPECIAL_FLAG : 0;
+                memset(pads+i,0,sizeof(pads[i]));
+                pads[i].present=present;pads[i].buttons=pc_guide_button;
+            }
         } else if(remote_kb_shared.active) {
             struct sk_remote_session closed;memset(&closed,0,sizeof(closed));
             remote_kb_publish(&closed);
@@ -477,15 +495,6 @@ static DWORD WINAPI input_stream_main(LPVOID arg)
         guide_seen=guide;
         if(guide)for(int i=0;i<MAX_PADS;i++) {
             bool present=pads[i].present;memset(pads+i,0,sizeof(pads[i]));pads[i].present=present;
-        }
-        bool guide_enabled_now=InterlockedCompareExchange(&pc_guide_enabled,0,0)!=0;
-        uint32_t guide_hold_now=(uint32_t)InterlockedCompareExchange(&pc_guide_hold_ms,0,0);
-        for(int i=0;i<MAX_PADS;i++) {
-            bool guide_blocked=guide || local || block_launch || overlay || shortcut_fired ||
-                InterlockedCompareExchange(&quit_requested,0,0)!=0 || shortcut_consumed[i] ||
-                desktop.enabled || mouse_chord || remote.mouse[i] || remote.suppress[i];
-            input_guide_step(&pc_guide,&pads[i].buttons,i,raw_buttons[i],raw_present[i],
-                guide_blocked,started,guide_enabled_now,guide_hold_now);
         }
         uint64_t send=perf_enabled()?perf_clock():0;
         input_session_step(&session, pads, mask, GetTickCount(), &stream_settings);

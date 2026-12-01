@@ -224,7 +224,7 @@ All values below match the production configuration in [`src/config.c`](src/conf
 | **In-Stream** | `Back + L3` | Open / close **Quick Menu** |
 | | `Back + R3` | Toggle **Desktop / Mouse Mode** |
 | | `LB + RB + L3 + R3` *(hold 2 s)* | **Disconnect** and return to MoonX360 (alternative `Back + Start + LB + RB` in Settings) |
-| | `Start + LB` *(hold 350 ms)* | **PC Guide Button** (`SPECIAL_FLAG` for Steam / Xbox Game Bar) |
+| | `Start + RB` *(tap or hold 250 ms)* | **PC Guide Button** (`SPECIAL_FLAG` for Steam / Xbox Game Bar) |
 | | `Back + LB + RB + X` | Cycle **Performance Overlay** (`Off` → `Basic` → `Detailed` → `Developer`) |
 | | Quick Menu → `Refresh picture` | Request immediate **Picture Refresh** (IDR keyframe) |
 | | Quick Menu → `Y` or `Keyboard` | Open **Smart Virtual Keyboard** |

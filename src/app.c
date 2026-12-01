@@ -1995,7 +1995,7 @@ static void settings_menu(void)
             "Inspect console video mode, t240.xex detection and active 240p/480i output status.",
             "Restore CRT Picture scaling filter, clarity, aspect ratio and position defaults.",
             "Off by default (lowest GPU cost). On enables the Xenos post-deblock shader only when the host sends H.264 IDC=1. Never modifies H.264 reference frames. Next session.",
-            "Hold Start + LB for 350 ms to press the Xbox/Guide button on your PC. The console Guide button remains unchanged.",
+            "Hold Start + RB for 250 ms to press the Xbox/Guide button on your PC. The console Guide button remains unchanged.",
             "Choose a CRT Picture preset (CRT Standard 480, CRT Retro 4:3, CRT Integer Sharp or CRT Low Latency).",
             "Scale by integer multiples to preserve crisp pixels with letterboxing and pillarboxing.",
             "Experimental queue and refresh cadence mode for frame pacing research. Baseline is the default.",
@@ -2025,7 +2025,7 @@ static void settings_menu(void)
         }
         snprintf(val[SET_CRT_RESET],128,"%s","Reset");
         snprintf(val[SET_GPU_POST_DEBLOCK],128,"%s",cfg.gpu_post_deblock?"On":"Off");
-        snprintf(val[SET_PC_GUIDE],128,"%s",cfg.pc_guide_enabled?"On (Start + LB, 350 ms)":"Off");
+        snprintf(val[SET_PC_GUIDE],128,"%s",cfg.pc_guide_enabled?"On (Start + RB, 250 ms)":"Off");
         snprintf(val[SET_CRT_PRESET],128,"%s",config_crt_preset_name(config_match_crt_preset(&cfg)));
         snprintf(val[SET_CRT_INTEGER_SCALE],128,"%s",cfg.crt_integer_scale?"On":"Off");
         snprintf(val[SET_FRAME_PACING],128,"%s",frame_pacing_mode_name(cfg.frame_pacing_mode));
@@ -3373,7 +3373,7 @@ static bool stream_once(int app_id, const char *app_title)
     input_configure(cfg.quit_combo, cfg.stick_deadzone);
     input_calibrate(cfg.left_min,cfg.left_max,cfg.right_min,cfg.right_max);
 #ifdef _XBOX
-    input_configure_guide(cfg.pc_guide_enabled, 350u);
+    input_configure_guide(cfg.pc_guide_enabled, 0u);
     input_configure_low_latency(config_overlay_mode(&cfg)==3 && cfg.stream_profile==0 && !cfg.user_profile[0]);
     ui_set_stream_hud(cfg.stream_menu_style,cfg.mouse_hud);
     input_configure_pointer(cfg.mouse_speed,cfg.mouse_acceleration,cfg.mouse_scroll_ms,cfg.stats_overlay);

@@ -245,7 +245,7 @@ Valores verificados en [`src/config.c`](src/config.c):
 | **Durante la Sesión** | `Back + L3` | Abrir / cerrar el **Menú Rápido** |
 | | `Back + R3` | Activar / desactivar **Modo Escritorio / Ratón** |
 | | `LB + RB + L3 + R3` *(mantener 2 s)* | **Desconectar** manteniendo el juego en el PC (opción alternativa `Back + Start + LB + RB` en Configuración) |
-| | `Start + LB` *(mantener 350 ms)* | **Botón Guide del PC** (`SPECIAL_FLAG` para Steam / Xbox Game Bar) |
+| | `Start + RB` *(toque o mantenga 250 ms)* | **Botón Guide del PC** (`SPECIAL_FLAG` para Steam / Xbox Game Bar) |
 | | `Back + LB + RB + X` | Cambiar **Panel de Rendimiento** (`Apagado` → `Básico` → `Detallado` → `Desarrollador`) |
 | | Menú Rápido → `Actualizar imagen` | Solicitar **Picture Refresh** (fotograma clave IDR) |
 | | Menú Rápido → `Y` o `Teclado` | Abrir **Smart Virtual Keyboard** |

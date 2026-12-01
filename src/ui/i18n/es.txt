@@ -606,7 +606,7 @@ eb042949	Hilos de decodificación H.264. Cuatro por defecto; tres usan uno por n
 d4c2792a	Oculto
 abec2970	Alta calidad (Experimental)
 1009312e	Historial y rendimiento
-015d6a97	Mantén Start + LB durante 350 ms para presionar el botón Xbox/Guide en tu PC. El botón Guide de la consola no cambia.
+7d9eb12b	Mantén Start + RB durante 250 ms para presionar el botón Xbox/Guide en tu PC. El botón Guide de la consola no cambia.
 30cd206c	Mantén el atajo durante 2 segundos en un control. L3/R3 son las pulsaciones de los analógicos. El atajo es local; la app sigue abierta en el PC.
 3f5bb4b7	Antigüedad del elemento al salir de la cola
 70f8bb9a	Inicio
@@ -864,7 +864,7 @@ e01fa717	Desconectado
 c47bb88f	Más antiguo
 39cf9aef	Antigüedad del elemento más viejo en cola
 e0049a66	Si
-53c31186	Activado (Start + LB, 350 ms)
+e7034b30	Activado (Start + RB, 250 ms)
 abab27e8	Activado por defecto cuando la integración está activa.
 88ffb706	Activado omite brillos, sombras y fondos animados. Recomendado para CRT.
 3827ccfe	Activado cambia el foco y el fondo de inmediato.

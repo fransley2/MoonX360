@@ -419,7 +419,7 @@ b33e9341	Game stream profile
 d4c2792a	Hidden
 abec2970	High Quality (Experimental)
 1009312e	History and performance
-015d6a97	Hold Start + LB for 350 ms to press the Xbox/Guide button on your PC. The console Guide button remains unchanged.
+7d9eb12b	Hold Start + RB for 250 ms to press the Xbox/Guide button on your PC. The console Guide button remains unchanged.
 30cd206c	Hold for 2 seconds on one controller. L3/R3 mean clicking the sticks. The full shortcut is handled locally; the app keeps running on the PC.
 70f8bb9a	Home
 e19685a3	Home layout
@@ -592,7 +592,7 @@ e3de5ab0	Off
 95b5e201	Offer 4:3 UI, 640x480 app target and 5% UI margin. Saves previous app display settings. Requires app restart; never changes console video timing.
 e01fa717	Offline
 e0049a66	On
-53c31186	On (Start + LB, 350 ms)
+e7034b30	On (Start + RB, 250 ms)
 88ffb706	On skips glow, shadows and animated backgrounds. Recommended for CRT.
 3827ccfe	On uses immediate focus changes and wallpaper replacement.
 9faa529c	On your PC, open Sunshine, Apollo or Vibepollo and enter this pairing PIN:

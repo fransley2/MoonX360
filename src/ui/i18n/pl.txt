@@ -606,7 +606,7 @@ eb042949	Wątki dekodowania H.264. Domyślnie cztery; trzy używają jednego na 
 d4c2792a	Ukryty
 abec2970	Wysoka jakość (eksperymentalna)
 1009312e	Historia i wydajność
-015d6a97	Przytrzymaj Start + LB przez 350 ms, aby nacisnąć przycisk Xbox/Guide na komputerze. Przycisk Guide konsoli się nie zmienia.
+7d9eb12b	Przytrzymaj Start + RB przez 250 ms, aby nacisnąć przycisk Xbox/Guide na komputerze. Przycisk Guide konsoli się nie zmienia.
 30cd206c	Przytrzymaj 2 sekundy na jednym kontrolerze. L3/R3 to wciśnięcie gałek. Skrót jest obsługiwany lokalnie; aplikacja działa dalej na komputerze.
 3f5bb4b7	Wiek elementu przy pobraniu z kolejki
 70f8bb9a	Ekran główny
@@ -864,7 +864,7 @@ e01fa717	Offline
 c47bb88f	Najstarsze
 39cf9aef	Wiek najstarszego elementu w kolejce
 e0049a66	Wł.
-53c31186	Wł. (Start + LB, 350 ms)
+e7034b30	Wł. (Start + RB, 250 ms)
 abab27e8	Domyślnie wł., gdy integracja jest włączona.
 88ffb706	Wł. wyłącza poświaty, cienie i animowane tła. Zalecane dla CRT.
 3827ccfe	Wł. zmienia fokus i tapetę natychmiast.
