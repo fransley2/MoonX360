@@ -5,7 +5,7 @@
 <h1 align="center">Your PC games. Your Xbox 360.</h1>
 
 <p align="center">
-  <img src="docs/images/screenshots/easy-connect-v027.jpg" width="100%" alt="Easy Connect with the Contours background on Xbox 360">
+  <img src="docs/images/screenshots/computers-v027.jpg" width="100%" alt="MoonX360 Computers screen with the Aurora theme and Contours background on Xbox 360">
 </p>
 
 <p align="center">
@@ -36,14 +36,13 @@
 
 ## What's New in v0.2.7
 
-- **Faster startup and pairing.** The MoonX360 splash shows the logo immediately. The decoder, network address and first-run certificate are prepared in the background. A large custom wallpaper can finish loading after the menu opens. Approve the first pairing PIN on the PC and Easy Connect opens the Library automatically. Controller and connection tests are available on demand.
-- **Responsive menus.** New installs use the Aurora theme with animated Contours across screens, Computers as the home view and a grid Library. Contours are sharper, navigation uses shorter transitions, and Classic is still available.
-- **Simpler quality controls.** Use left/right on the Stream Profile row to cycle through common and saved profiles. CRT (640?480) is back in the main list. Open More Profiles for the experimental 1080p options.
-- **Eight interface languages.** Automatic follows the Xbox language. English, Spanish and Brazilian Portuguese are joined by French, German, Italian, Polish and Russian. Choose a language manually in Settings or type supported fields from your phone using the local QR keyboard.
-- **MPEG-2 decoding on compatible hosts.** Adds the experimental 1080p60 MPEG-2 preset and Xenon VMX optimizations for motion compensation and transforms. Select MPEG-2 with a host that advertises MPEG-2 streaming. H.264 remains the broadly compatible option.
-- **Decoder tuning.** The unified build includes H.264 CABAC and slice scheduling optimizations. The experimental 1080p60 H.264 Lean preset is intended for a host using software encoding with the ultrafast preset. Sustained FPS depends on the scene, encoder and network.
+- **A fresh look.** The new Aurora theme brings animated backgrounds to the menus, including the sharper Contours wallpaper. New installs open on the Computers screen, and Classic is still available.
+- **Get to your games faster.** The new splash appears right away. Easy Connect looks for your PC as the app opens and takes you straight to the Library after you approve the first pairing code.
+- **Play at your preferred resolution.** Pick a preset or press **A** on **Settings ? Stream ? Resolution** to enter a custom size. The CRT preset is back in the main profile list.
+- **Eight languages.** Follow your Xbox language automatically or choose English, Spanish, Brazilian Portuguese, French, German, Italian, Polish or Russian.
+- **Easier navigation and typing.** Browse your games in a grid, switch profiles with Left and Right, and use the local QR keyboard to type supported fields from your phone.
 
-See the [v0.2.7 release notes](docs/RELEASE_NOTES_v0.2.7.md), [decoder integration results](docs/PERF_ML360_V061_20261130.md) and [changelog](CHANGELOG.md).
+See the [release notes](docs/RELEASE_NOTES_v0.2.7.md) and [changelog](CHANGELOG.md).
 
 ---
 
@@ -136,48 +135,25 @@ Full methodology, sampling populations, and rejected experiments are documented 
 
 ## Screenshots
 
-The Easy Connect image above and the new splash below were captured on Xbox 360 during v0.2.7 development.
-
-
 <table>
   <tr>
-    <td width="50%" align="center" valign="top">
-      <img src="docs/images/screenshots/home.jpg" width="100%" alt="MoonX360 Home dashboard captured on Xbox 360 hardware">
-      <br><sub><b>Home Dashboard</b> (Xbox 360 hardware capture)</sub>
+    <td width="50%" align="center">
+      <img src="docs/images/screenshots/library-v027.jpg" width="100%" alt="Games in the Aurora theme's Library grid">
+      <br><sub><b>Library in grid view</b> ? UI preview</sub>
     </td>
-    <td width="50%" align="center" valign="top">
-      <img src="docs/images/screenshots/home-computers.jpg" width="100%" alt="MoonX360 Home with recent games and My Computers tile on Xbox 360">
-      <br><sub><b>Recent Games &amp; Computers</b> (Xbox 360 hardware capture)</sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center" valign="top">
-      <img src="docs/images/screenshots/streaming-overlay.jpg" width="100%" alt="Live 720p60 PC desktop stream with Detailed Performance Overlay and Desktop Mode">
-      <br><sub><b>Live Stream &amp; Performance Overlay</b> (Xbox 360 hardware capture)</sub>
-    </td>
-    <td width="50%" align="center" valign="top">
-      <img src="docs/images/screenshots/settings-preview.jpg" width="100%" alt="MoonX360 Settings categories screen">
-      <br><sub><b>Settings Menu</b> (PC UI preview)</sub>
+    <td width="50%" align="center">
+      <img src="docs/images/screenshots/stream-settings-v027.jpg" width="100%" alt="Stream resolution, frame rate and bitrate settings in the Aurora theme">
+      <br><sub><b>Stream settings</b> ? UI preview</sub>
     </td>
   </tr>
   <tr>
-    <td width="50%" align="center" valign="top">
-      <img src="docs/images/screenshots/crt-picture-preview.jpg" width="100%" alt="MoonX360 CRT Picture scaling and aspect ratio settings">
-      <br><sub><b>CRT Picture Controls</b> (PC UI preview)</sub>
+    <td width="50%" align="center">
+      <img src="docs/images/screenshots/keyboard-v027.jpg" width="100%" alt="Library search keyboard with a Phone shortcut in the Aurora theme">
+      <br><sub><b>Keyboard with phone entry</b> ? UI preview</sub>
     </td>
-    <td width="50%" align="center" valign="top">
-      <img src="docs/images/screenshots/crt-4x3-preview.jpg" width="100%" alt="MoonX360 640x480 4:3 App Display layout">
-      <br><sub><b>640×480 (4:3) Display Mode</b> (PC UI preview)</sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center" valign="top">
-      <img src="docs/images/screenshots/desktop-mode-preview.jpg" width="100%" alt="MoonX360 Desktop Mode configuration menu">
-      <br><sub><b>Desktop Mode Options</b> (PC UI preview)</sub>
-    </td>
-    <td width="50%" align="center" valign="top">
-      <img src="docs/images/screenshots/startup-v027.png" width="100%" alt="MoonX360 logo on the new startup screen captured on Xbox 360">
-      <br><sub><b>Startup &amp; Decoder Init</b> (Xbox 360 hardware capture)</sub>
+    <td width="50%" align="center">
+      <img src="docs/images/screenshots/startup-v027.png" width="100%" alt="The MoonX360 logo on the startup screen">
+      <br><sub><b>Startup screen</b> ? Xbox 360 capture</sub>
     </td>
   </tr>
 </table>
