@@ -5,7 +5,7 @@
 <h1 align="center">Your PC games. Your Xbox 360.</h1>
 
 <p align="center">
-  <img src="docs/images/screenshots/computers-v027.jpg" width="100%" alt="MoonX360 Computers screen with the Aurora theme and Contours background on Xbox 360">
+  <img src="docs/images/screenshots/computers-v027-en.png" width="100%" alt="Ready to play? MoonX360 Computers screen preview with the Aurora theme and Contours background">
 </p>
 
 <p align="center">
