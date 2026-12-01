@@ -8,7 +8,8 @@ gs = (root / 'src/gamestream.c').read_text(encoding='utf-8')
 identity = app[app.index('static plat_thread *identity_worker;'):
                app.index('/* ------------------------------------------------------------ messages */')]
 pins = gs[gs.index('static bool peer_path('):gs.index('static bool request(')]
-onboarding = app[app.index("static bool easy_connect_offered;"):app.index("/* Cold network operation:")]
+onboarding = app[app.index("static void easy_connect(void)\n{"):app.index("/* Cold network operation:")]
+pairing = app[app.index("static void do_pair_from(int line)\n{"):app.index("#define do_pair()")]
 source = r"""
 #include <assert.h>
 #include <stdint.h>
@@ -19,6 +20,7 @@ source = r"""
 #include <map>
 #include <string>
 #include "../src/wake.h"
+#include "../src/input.h"
 
 struct client_identity {};
 enum crypto_identity_result { CRYPTO_IDENTITY_FAILED, CRYPTO_IDENTITY_MISSING,
@@ -94,8 +96,47 @@ static void do_pair(){++pair_calls;server.paired=pair_approved;task_was_cancelle
 static void app_menu(){assert(server.paired && !task_was_cancelled);++library_calls;}
 /* ONBOARDING */
 
+enum gs_error_code {GS_ERROR_NONE,GS_ERROR_TIMEOUT,GS_ERROR_IDENTITY};
+static enum gs_error_code test_error;
+static const char *test_stage;
+static bool server_ok,task_timed_out,test_refresh_fails;
+static unsigned task_limit_ms,retry_refreshes,retry_attempts,retry_alerts;
+static bool test_wait_pin;
+static char retry_pins[2][5];
+static char server_error[]="Test PC offline";
+enum {HOST_PAIRING,UI_OPTION_ACTION,UI_OPTION_OPEN,A_FLAG=0x1000,UP_FLAG=1,DOWN_FLAG=2};
+struct ui_setting {const char *label,*value,*help;};
+struct pair_job {char pin[5];bool ok;};
+static void discovery_pause(){}
+static void task_state(int){}
+static void crypto_random(void *data,size_t size){memset(data,5,size);}
+static void *pair_task(void *){return NULL;}
+static void draw_pair(void*,uint32_t){}
+static void run_task(void *(*)(void *),void *ctx,void (*)(void*,uint32_t),void*)
+{
+    task_was_cancelled=false;
+    pair_job *job=(pair_job*)ctx;
+    assert(retry_attempts<2 && task_limit_ms==85000);
+    strcpy(retry_pins[retry_attempts],job->pin);
+    job->ok=retry_attempts++!=0;
+    test_error=job->ok?GS_ERROR_NONE:GS_ERROR_TIMEOUT;
+    test_stage=test_wait_pin?"PAIRING_WAIT_PIN":"PAIRING_VERIFY_TLS";
+}
+static const char *gs_error(){return "Test pairing failed";}
+static gs_error_code gs_error_kind(){return test_error;}
+static const char *gs_pairing_stage(){return test_stage;}
+static void ui_draw_settings_options(const char*,const ui_setting*,const int*,int,int){}
+static int wait_button(){return retry_alerts?B_FLAG:A_FLAG;}
+static bool repair_selected_connection(){return false;}
+static void connection_diagnosis_menu(){}
+static bool forget_selected_host(){return false;}
+static void pairing_help(){}
+static void refresh_server(){retry_refreshes++;server_ok=!test_refresh_fails;}
+static void connection_alert(const char*,const char*,const char*){retry_alerts++;}
+/* PAIR_RETRY */
+
 int main(){
-    easy_connect();assert(easy_connect_offered && !pair_calls && !library_calls);
+    easy_connect();assert(!pair_calls && !library_calls);
     host_chosen=true;pair_cancelled=true;
     easy_connect();assert(pair_calls==1 && !library_calls);
     pair_cancelled=false;
@@ -122,6 +163,16 @@ int main(){
     press_back=true;assert(!require_identity() && task_was_cancelled && !have_identity);
     finish_worker();assert(require_identity() && have_identity && generations==1);
 
+    server.paired=false; server_ok=true; test_wait_pin=true;
+    do_pair_from(1);
+    assert(retry_attempts==2 && retry_refreshes==0 && strcmp(retry_pins[0],retry_pins[1]));
+    test_wait_pin=false;retry_attempts=0;
+    do_pair_from(1);
+    assert(retry_attempts==2 && retry_refreshes==1);
+    test_refresh_fails=true;retry_attempts=0;
+    do_pair_from(1);
+    assert(retry_attempts==1 && retry_refreshes==2 && retry_alerts==1 && task_was_cancelled);
+
     gs_server pc={true,"saved-pc",{1}},other={true,"other-pc",{2}},loaded={};
     assert(gs_remember_peer(&pc) && gs_remember_peer(&other) && writes==2);
     assert(gs_remember_peer(&pc) && writes==2);
@@ -137,5 +188,5 @@ int main(){
 }
 """
 Path(sys.argv[1]).write_text(source.replace('/* IDENTITY */', identity).replace('/* PINS */', pins)
-                            .replace('/* ONBOARDING */', onboarding),
+                            .replace('/* ONBOARDING */', onboarding).replace('/* PAIR_RETRY */', pairing),
                             encoding='utf-8')

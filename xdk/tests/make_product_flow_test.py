@@ -30,7 +30,7 @@ static struct {int id;char name[64],uuid[80];} apps[MAX_APPS];
 static uint32_t *app_art[MAX_APPS],art_generation[MAX_APPS];
 static int app_count;
 static library_favorites favorites;
-static config cfg;
+static config cfg; static bool startup_hub;
 static bool aurora_direct_active;static moonx_launch_data aurora_direct_data;
 static const char *host_key(){return cfg.host;}
 static game_bindings game_bindings;

@@ -38,6 +38,7 @@ void ui_draw_memory(ui_memory_info *out){memset(out,0,sizeof(*out));}
 struct Done {};
 struct plat_thread {};
 static config cfg;
+static bool startup_hub;
 static int appearance_calls,config_writes;
 static const char *host_key(){return cfg.host;}
 static const char *home_key(){return cfg.host;}

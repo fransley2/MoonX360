@@ -185,6 +185,7 @@ void hub_draw(const struct host_hub *h,const struct hub_view *v,const struct ds_
     /* Heading */
     {int title_y=f->content.y+ds_space(17),sub_y=title_y+ds_space(9);
      const char *sub=v->network_state==2?"Network unavailable. Saved computers stay listed.":
+                     v->count<=1 && v->discovering?"Searching network...":
                      v->count<=1?"Pair a computer to start streaming.":"Choose a computer to start streaming.";
      ds_text_center(d,DS_T_DISPLAY,hub_center_x(f),title_y,f->safe.w,t->text,ui_translate("Ready to play?"));
      ds_text_center(d,DS_T_SUB,hub_center_x(f),sub_y,f->safe.w,t->text_secondary,ui_translate(sub));}

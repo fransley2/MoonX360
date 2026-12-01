@@ -38,6 +38,7 @@
 
 static const struct client_identity *ident;
 static char cert_hex[8192];
+static char pairing_client_id[17];
 static char last_error[256];
 static enum gs_error_code last_error_kind;
 static const char *pairing_stage;
@@ -192,7 +193,7 @@ static bool xml_status_ok(const char *doc)
     }
     code = atoi(p + 13);
     if (code != 200) {
-        last_error_kind=code==403?GS_ERROR_PERMISSION:code==401?GS_ERROR_PAIRING:code==404?GS_ERROR_APP_MISSING:GS_ERROR_PROTOCOL;
+        last_error_kind=code==408?GS_ERROR_TIMEOUT:code==403?GS_ERROR_PERMISSION:code==401?GS_ERROR_PAIRING:code==404?GS_ERROR_APP_MISSING:GS_ERROR_PROTOCOL;
         const char *m = strstr(doc, "status_message=\"");
         char msg[160] = "unknown error";
 
@@ -204,6 +205,8 @@ static bool xml_status_ok(const char *doc)
             memcpy(msg, m + 16, n);
             msg[n] = '\0';
         }
+        if(code==409 && !strcmp(msg,"A pairing session with this uniqueid already exists"))
+            last_error_kind=GS_ERROR_PAIRING_PENDING;
         /* Keep host policy intact; present a stable, translatable explanation.
          * Vibepollo XML-escapes its permission labels (for example &quot;).
          * Avoid displaying that technical status_message verbatim. */
@@ -320,7 +323,7 @@ static bool request(struct gs_server *srv, bool https, const char *path_and_quer
     }
     snprintf(request_log,sizeof(request_log),"[HOST] response endpoint=%.*s host=%s status=%d\n",(int)endpoint,path_and_query,srv->uuid,resp->status);plat_log(request_log);
     if (resp->status != 200) {
-        last_error_kind=resp->status==403?GS_ERROR_PERMISSION:resp->status==401?GS_ERROR_PAIRING:resp->status==404?GS_ERROR_APP_MISSING:GS_ERROR_PROTOCOL;
+        last_error_kind=resp->status==408?GS_ERROR_TIMEOUT:resp->status==403?GS_ERROR_PERMISSION:resp->status==401?GS_ERROR_PAIRING:resp->status==404?GS_ERROR_APP_MISSING:GS_ERROR_PROTOCOL;
         if (resp->status == 403) {
             set_error("Permission required. Open Sunshine, Apollo or Vibepollo on the PC and enable the required permission for this client (Launch Apps for Play, List Apps for the library, Controller Input for gamepads).", NULL);
             http_response_free(resp);
@@ -340,10 +343,15 @@ static bool request(struct gs_server *srv, bool https, const char *path_and_quer
 bool gs_init(const struct client_identity *id)
 {
     size_t len = strlen(id->cert_pem);
+    unsigned char digest[32];
 
-    if (len > (sizeof(cert_hex)-1)/2)
+    if (len > (sizeof(cert_hex)-1)/2 ||
+        mbedtls_sha256_ret(id->cert.raw.p,id->cert.raw.len,digest,0)!=0)
         return false;
     bytes_to_hex((const unsigned char *)id->cert_pem, cert_hex, len);
+    /* A host keys pending PIN requests by uniqueid. Different console
+     * certificates need distinct slots, and retries must reuse their own. */
+    bytes_to_hex(digest,pairing_client_id,8);
     ident=id;
     return true;
 }
@@ -536,6 +544,31 @@ static bool pair_step(struct gs_server *srv, bool https, const char *query, int 
     return ok;
 }
 
+static bool start_pairing(struct gs_server *srv,char *url,size_t url_max,
+                          char pair_id[17],unsigned char salt[16],struct http_response *response)
+{
+    char uuid[37],salt_hex[33];
+    snprintf(pair_id,17,"%s",srv->is_nvidia?UNIQUE_ID:pairing_client_id);
+    for(int attempt=0;attempt<2;attempt++) {
+        crypto_random(salt,16);
+        bytes_to_hex(salt,salt_hex,16);
+        make_uuid(uuid);
+        snprintf(url,url_max,"/pair?uniqueid=%s&uuid=%s&devicename=%s&updateState=1&phrase=getservercert&salt=%s&clientcert=%s",
+                 pair_id,uuid,DEVICE_NAME,salt_hex,cert_hex);
+        if(pair_step(srv,false,url,PAIR_TIMEOUT_MS,response))return true;
+        volatile int *cancel=srv->cancel?srv->cancel:request_cancel;
+        if(attempt || srv->is_nvidia || last_error_kind!=GS_ERROR_PAIRING_PENDING ||
+           (cancel && plat_atomic_load(cancel)))return false;
+        /* Sunshine can keep the old request after the console stops waiting.
+         * Change the session ID only on its explicit duplicate response. */
+        unsigned char next_id[8];
+        crypto_random(next_id,sizeof(next_id));
+        bytes_to_hex(next_id,pair_id,sizeof(next_id));
+        if(!strcmp(pair_id,pairing_client_id))pair_id[15]=pair_id[15]=='0'?'1':'0';
+    }
+    return false;
+}
+
 bool gs_pair(struct gs_server *srv, const char *pin)
 {
     const size_t url_max = 16384;
@@ -572,14 +605,10 @@ bool gs_pair(struct gs_server *srv, const char *pin)
         return true;
     }
 
+    char pair_id[17];
     pairing_stage="PAIRING_WAIT_PIN";
     /* 1. Send our cert with a salt; the host shows a PIN prompt. */
-    crypto_random(salt, sizeof(salt));
-    bytes_to_hex(salt, hex, sizeof(salt));
-    make_uuid(uuid);
-    snprintf(url, url_max, "/pair?uniqueid=%s&uuid=%s&devicename=%s&updateState=1&phrase=getservercert&salt=%s&clientcert=%s",
-             UNIQUE_ID, uuid, DEVICE_NAME, hex, cert_hex);
-    if (!pair_step(srv, false, url, PAIR_TIMEOUT_MS, &r))
+    if (!start_pairing(srv,url,url_max,pair_id,salt,&r))
         goto out;
     s = xml_get(r.body, "plaincert");
     http_response_free(&r);
@@ -619,7 +648,7 @@ bool gs_pair(struct gs_server *srv, const char *pin)
     bytes_to_hex(challenge_enc, hex, sizeof(challenge_enc));
     make_uuid(uuid);
     snprintf(url, url_max, "/pair?uniqueid=%s&uuid=%s&devicename=%s&updateState=1&clientchallenge=%s",
-             UNIQUE_ID, uuid, DEVICE_NAME, hex);
+             pair_id, uuid, DEVICE_NAME, hex);
     if (!pair_step(srv, false, url, TIMEOUT_MS, &r))
         goto out;
     s = xml_get(r.body, "challengeresponse");
@@ -651,7 +680,7 @@ bool gs_pair(struct gs_server *srv, const char *pin)
     bytes_to_hex(hash_enc, hex, sizeof(hash_enc));
     make_uuid(uuid);
     snprintf(url, url_max, "/pair?uniqueid=%s&uuid=%s&devicename=%s&updateState=1&serverchallengeresp=%s",
-             UNIQUE_ID, uuid, DEVICE_NAME, hex);
+             pair_id, uuid, DEVICE_NAME, hex);
     if (!pair_step(srv, false, url, TIMEOUT_MS, &r))
         goto out;
     s = xml_get(r.body, "pairingsecret");
@@ -734,7 +763,7 @@ bool gs_pair(struct gs_server *srv, const char *pin)
             bytes_to_hex(cps, cps_hex, sizeof(client_secret) + olen);
             make_uuid(uuid);
             snprintf(url, url_max, "/pair?uniqueid=%s&uuid=%s&devicename=%s&updateState=1&clientpairingsecret=%s",
-                     UNIQUE_ID, uuid, DEVICE_NAME, cps_hex);
+                     pair_id, uuid, DEVICE_NAME, cps_hex);
             free(cps_hex);
         }
         free(cps);
@@ -748,7 +777,7 @@ bool gs_pair(struct gs_server *srv, const char *pin)
     memcpy(srv->peer,candidate_peer,sizeof(candidate_peer));srv->peer_known=true;
     make_uuid(uuid);
     snprintf(url, url_max, "/pair?uniqueid=%s&uuid=%s&devicename=%s&updateState=1&phrase=pairchallenge",
-             UNIQUE_ID, uuid, DEVICE_NAME);
+             pair_id, uuid, DEVICE_NAME);
     if (!pair_step(srv, true, url, TIMEOUT_MS, &r))
         goto out;
     http_response_free(&r);

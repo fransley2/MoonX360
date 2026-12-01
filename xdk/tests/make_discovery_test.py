@@ -6,6 +6,7 @@ s=(root/'src/app.c').read_text()
 start=s.index('static struct host_cache hosts;')
 end=s.index('/* ------------------------------------------------------------ IP editor */',start)
 code=s[start:end]
+startup=s[s.index('static bool has_saved_pairing(void)'):s.index('/* ------------------------------------------------------------ startup */',s.index('static bool has_saved_pairing(void)'))]
 fixture=r'''
 #include <assert.h>
 #include "../src/input.h"
@@ -24,6 +25,7 @@ static session_history session_history;static library_favorites favorites;
 struct gs_server {char address[64],hostname[64],mac[18],uuid[80],app_version[32],gfe_version[32];unsigned short http_port;bool paired;int info_timeout_ms;volatile int *cancel,*wake_cancel;char *rtsp_session_url;SERVER_INFORMATION info;};
 #include "../src/mdns.h"
 #include "../src/host_cache.h"
+#include "../src/startup_trace.h"
 static config cfg;
 static const char *selected_profile_name(){return config_preset_name(config_video_preset(&cfg));}
 static const char *host_key(void);
@@ -61,10 +63,25 @@ bool mdns_send(const char*,unsigned short){sends++;return true;}
 bool mdns_poll(mdns_state*){polls++;return false;}
 const char *ui_translate(const char *s){return s;}
 /* CODE */
+static bool startup_hub,app_exit_pending,merged;
+static unsigned hub_calls,dashboard_calls;
+static void ui_set_merged_hosts(bool use_hub){merged=use_hub;}
+static void host_hub_menu(int layout){assert(merged && cfg.home_layout==layout);hub_calls++;}
+static void dashboard_menu(){assert(!merged);dashboard_calls++;}
+/* STARTUP */
 int main(){
     config_defaults(&cfg);cfg.mdns_discovery=false;
+    cfg.home_layout=CONFIG_HOME_DASHBOARD;
+    main_menu();assert(hub_calls==1 && !dashboard_calls && !startup_hub);
+    hosts.count=1;hosts.hosts[0].pairing_saved=true;
+    main_menu();assert(hub_calls==1 && dashboard_calls==1);
+    memset(&hosts,0,sizeof(hosts));
     have_identity=false;
     assert(!discovery_tick() && !probe_thread && !http_calls);
+    cfg.mdns_discovery=true;
+    assert(!discovery_tick() && !probe_thread && !http_calls && sends && polls);
+    cfg.mdns_discovery=false;
+    discovery_round=next_discovery=next_socket_retry=next_dns_poll=sends=polls=0;
     have_identity=true;
     strcpy(cfg.host,"10.0.0.2");strcpy(cfg.host_uuid,"real-server-uuid");
     char cached[]="real-server-uuid\tCached PC\t10.0.0.2\t48000\n";
@@ -96,4 +113,4 @@ for field,value in [('width','cfg.width'),('height','cfg.height'),('fps','cfg.fp
 assert 'lj.sc.supportedVideoFormats = VIDEO_FORMAT_H264;' in stream
 home=s[s.index('static void main_menu(void)'):]
 assert stream.index('discovery_pause();')<stream.index('refresh_server();')
-Path(sys.argv[1]).write_text(fixture.replace('/* CODE */',code))
+Path(sys.argv[1]).write_text(fixture.replace('/* CODE */',code).replace('/* STARTUP */',startup))

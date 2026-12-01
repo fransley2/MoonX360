@@ -32,7 +32,7 @@ fixture = r'''
 #include "../src/ui_layout_geometry.h"
 #include "../src/ui/ui.h"
 
-static config cfg;
+static config cfg; static bool startup_hub;
 static int settings_initial_group=-1,navigation_pending=-1,settings_navigation_page=-1;
 static struct {int count;} session_history;
 static const int resolutions[][2]={{640,480},{854,480},{960,540},{1280,720},{1920,1080}};

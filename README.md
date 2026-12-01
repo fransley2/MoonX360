@@ -37,7 +37,7 @@
 ## What's New in v0.2.7
 
 - **A fresh look.** The new Aurora theme brings animated backgrounds to the menus, including the sharper Contours wallpaper. New installs open on the Computers screen, and Classic is still available.
-- **Get to your games faster.** The new splash appears right away. Easy Connect looks for your PC as the app opens and takes you straight to the Library after you approve the first pairing code.
+- **Get to your games faster.** The new splash appears right away. Computers starts searching automatically when there is no saved pairing. Select your PC and approve the PIN to open the Library. If the code expires, choose **New PIN**.
 - **Play at your preferred resolution.** Pick a preset or press **A** on **Settings ? Stream ? Resolution** to enter a custom size. The CRT preset is back in the main profile list.
 - **Eight languages.** Follow your Xbox language automatically or choose English, Spanish, Brazilian Portuguese, French, German, Italian, Polish or Russian.
 - **Easier navigation and typing.** Browse your games in a grid, switch profiles with Left and Right, and use the local QR keyboard to type supported fields from your phone.
@@ -197,6 +197,8 @@ Easy Connect looks for PCs on first launch. Select a discovered PC or add its LA
 ---
 
 ## Recommended Streaming Settings
+
+See [how to enable MPEG-2 in Sunshine and compare latency](docs/SETUP.md#sunshine-and-mpeg-2).
 
 All values below match the production configuration in [`src/config.c`](src/config.c):
 

@@ -34,7 +34,7 @@ static void plat_crt_output_query(struct crt_output_status *st){
     st->interlaced=crt_output_status_stub==1?1:0;st->refresh_hz_x100=6000;
     st->reason=crt_output_status_stub==1?CRT_REASON_NO_PLUGIN:CRT_REASON_HIDEF_MODE;
 }
-static config cfg;
+static config cfg; static bool startup_hub;
 static int settings_initial_group=-1,navigation_pending=-1,settings_navigation_page=-1;
 static struct {int count;} session_history;
 static const int resolutions[][2]={{640,480},{854,480},{1280,720},{1920,1080}};

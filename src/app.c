@@ -157,13 +157,14 @@ static void launch_defaults_menu(void);
 static void aurora_integration_menu(void);
 static void artwork_cache_menu(void);
 #endif
+static bool startup_hub;
 static bool tab_key(int key,int page)
 {
     if(!(key&(LB_FLAG|RB_FLAG)))return false;
     /* Shoulder navigation follows the four destinations drawn on every menu.
      * Stream controls remain available from Home and Settings. */
     static const int destinations[]={UI_HOME,UI_LIBRARY,UI_PAGE_COUNT,UI_SETTINGS};
-    if(cfg.home_layout==CONFIG_HOME_HOST_HUB) {
+    if(startup_hub || cfg.home_layout==CONFIG_HOME_HOST_HUB) {
         /* PCs / Library / Settings: the Hub is the only PC screen. */
         static const int merged[]={UI_HOME,UI_LIBRARY,UI_SETTINGS};
         int m=page==UI_LIBRARY?1:page==UI_HOME||page==UI_PAGE_COUNT?0:2;
@@ -881,7 +882,7 @@ static bool discovery_tick(void)
          last_net=net;
      }
      if(net==PLAT_NET_INITIALIZING)return changed;}
-    if(cfg.mdns_discovery && have_identity) {
+    if(cfg.mdns_discovery && plat_network_state()==PLAT_NET_CONNECTED) {
         if(!next_socket_retry || (int32_t)(now-next_socket_retry)>=0) {
             bool ready=mdns_open();
             if(ready && !mdns_ready){next_discovery=now;plat_log("[MDNS] multicast discovery ready\n");}
@@ -889,7 +890,7 @@ static bool discovery_tick(void)
             mdns_ready=ready;next_socket_retry=now+(ready?1000:30000);
         }
         if(discovery_round<3 && (!next_discovery || (int32_t)(now-next_discovery)>=0)) {
-            memset(&dns,0,sizeof(dns));mdns_send(MDNS_SERVICE,12);
+            if(!discovery_round)memset(&dns,0,sizeof(dns));mdns_send(MDNS_SERVICE,12);
             static const uint32_t intervals[]={2000,5000,15000};
             next_discovery=now+intervals[discovery_round++];
         }
@@ -1528,7 +1529,7 @@ static void appearance_menu(void)
             if(selected==9)cfg.library_layout=(cfg.library_layout+direction+3)%3;
             if(selected==7) {
                 cfg.home_layout=(cfg.home_layout+direction+CONFIG_HOME_LAYOUT_COUNT)%CONFIG_HOME_LAYOUT_COUNT;
-                ui_set_merged_hosts(cfg.home_layout==CONFIG_HOME_HOST_HUB);
+                ui_set_merged_hosts(startup_hub || cfg.home_layout==CONFIG_HOME_HOST_HUB);
             }
             if(selected==8)cfg.ui_theme=(cfg.ui_theme+direction+CONFIG_THEME_COUNT)%CONFIG_THEME_COUNT;
             if(selected==10)cfg.ui_backdrop=(cfg.ui_backdrop+direction+4)%4;
@@ -1581,7 +1582,7 @@ static void maintenance_menu(int selected)
     }
     if(!selected) {
         if(!config_reset_preferences(&cfg)){message(ICON_ERROR,"Settings not reset","Could not save preferences. Existing settings were preserved.");return;}
-        ui_set_merged_hosts(cfg.home_layout==CONFIG_HOME_HOST_HUB);
+        ui_set_merged_hosts(startup_hub || cfg.home_layout==CONFIG_HOME_HOST_HUB);
         apply_ui_language();ui_set_appearance(cfg.ui_background,cfg.ui_accent);ui_set_motion(cfg.ui_motion);ui_set_effects(cfg.ui_effects);ui_set_theme(cfg.ui_theme);ui_set_backdrop(cfg.ui_backdrop);ui_set_library_layout(cfg.library_layout);
         ui_set_stream_hud(cfg.stream_menu_style,cfg.mouse_hud);ui_set_exit_shortcut(cfg.quit_combo);
         plat_diagnostics_configure(cfg.diagnostic_log);
@@ -2381,6 +2382,7 @@ static void do_pair_from(int line)
     {char trace[80];snprintf(trace,sizeof(trace),"[PAIR] request source=app.c:%d direct=%d\n",line,(int)aurora_direct_active);plat_log(trace);}
     if(!require_identity())return;
     discovery_pause();
+    char previous_pin[5]={0};
     for(;;) {
         struct pair_job job={0};
         unsigned char r[4];
@@ -2389,22 +2391,28 @@ static void do_pair_from(int line)
 #ifdef _XBOX
         if(launch_active())memcpy(job.pin,launch_pair_pin,sizeof(job.pin));
 #endif
+        if(!strcmp(job.pin,previous_pin))job.pin[3]=job.pin[3]=='9'?'0':job.pin[3]+1;
+        memcpy(previous_pin,job.pin,sizeof(previous_pin));
         task_state(HOST_PAIRING);
         task_limit_ms=85000;
         run_task(pair_task,&job,draw_pair,&job);
         enum gs_error_code error=gs_error_kind();
         bool timed_out=task_timed_out || error==GS_ERROR_TIMEOUT;
-        connection_note(gs_pairing_stage(),job.ok?"OK":task_was_cancelled?"CANCELLED":
+        const char *stage=gs_pairing_stage();
+        bool waiting_for_pin=!strcmp(stage,"PAIRING_WAIT_PIN") && error!=GS_ERROR_IDENTITY;
+        connection_note(stage,job.ok?"OK":task_was_cancelled?"CANCELLED":
             timed_out?"PAIRING_TIMEOUT":error==GS_ERROR_IDENTITY?"HOST_IDENTITY_CHANGED":"PAIRING_REJECTED");
         if(task_was_cancelled || task_start_failed || job.ok)return;
 #ifdef _XBOX
         if(launch_active())launch_end();
 #endif
+        char pairing_error[256];
+        snprintf(pairing_error,sizeof(pairing_error),"%s",gs_error());
         const char *help=timed_out?"The PIN expired. Open PIN on your PC and try again.":error==GS_ERROR_IDENTITY?
             "This PC's saved certificate could not be verified.":
-            "Check the PIN on your PC. If prompted, remove only this console from the PC's client list.";
+            pairing_error;
         const struct ui_setting rows[]={
-            {"New PIN","Retry",help},
+            {"New PIN","Try again",help},
             {"Repair connection","Open","Use this after reinstalling the host or replacing its certificate."},
             {"Connection diagnostics","Open","Check the connection and see technical details."},
             {"Forget this PC","Confirm","Remove this PC from your console's saved computers."},
@@ -2420,15 +2428,24 @@ static void do_pair_from(int line)
             if(key&UP_FLAG)selected=(selected+4)%5;
             if(key&DOWN_FLAG)selected=(selected+1)%5;
             if(!(key&A_FLAG))continue;
-            if(selected==0)retry=true;
-            if(selected==1 && repair_selected_connection())retry=true;
+            if(selected==0 || (selected==1 && repair_selected_connection())) {
+                /* Before PIN approval there is no completed pairing to
+                 * reconcile. Reuse the same endpoint and certificate. */
+                if(selected!=0 || !waiting_for_pin || !server_ok) {
+                    refresh_server();
+                    if(task_was_cancelled || (server_ok && server.paired))return;
+                    if(!server_ok) {
+                        connection_alert("PC unavailable",
+                            "Check that your PC and console are on the same network and the streaming software is running.",server_error);
+                        continue;
+                    }
+                }
+                retry=true;
+            }
             if(selected==2)connection_diagnosis_menu();
             if(selected==3 && forget_selected_host())return;
             if(selected==4)pairing_help();
         }
-        /* Reconcile an uncertain final approval before opening another PIN prompt. */
-        refresh_server();
-        if(task_was_cancelled || !server_ok || server.paired)return;
     }
 }
 #define do_pair() do_pair_from(__LINE__)
@@ -5909,10 +5926,8 @@ static void hosts_menu(int page)
     choose_pc(page,false);
 }
 
-static bool easy_connect_offered;
 static void easy_connect(void)
 {
-    easy_connect_offered=true;
     if(!choose_pc(UI_HOME,true))return;
     connection_note("CHECKING_HOST","OK");
     if(!server.paired) {
@@ -5975,7 +5990,15 @@ static const char *hub_host_name(const struct cached_host *h)
     return h->alias[0]?h->alias:h->name[0]?h->name:h->ip;
 }
 /* Builds hosts + pair card; returns a signature so unchanged lists skip work. */
-static uint32_t hub_build_cards(struct hub_card *cards,int *count)
+static int hub_candidate_key(const struct mdns_candidate *pc)
+{
+    char endpoint[40];
+    snprintf(endpoint,sizeof(endpoint),"mdns:%s:%u",pc->ip,(unsigned)pc->port);
+    return hub_key(endpoint);
+}
+
+static uint32_t hub_build_cards(struct hub_card *cards,int *count,
+                               struct mdns_candidate *advertised,int *advertised_count)
 {
     uint32_t sig=2166136261u;int n=0;
     for(int i=0;i<hosts.count && n<HUB_MAX_CARDS-1;i++) {
@@ -5985,6 +6008,25 @@ static uint32_t hub_build_cards(struct hub_card *cards,int *count)
         c->is_default=h->is_default;c->name=hub_host_name(h);c->detail=h->ip;
         sig=(sig^(uint32_t)c->key)*16777619u;sig=(sig^(uint32_t)(c->status+1))*16777619u;
         for(const char *p=c->name;*p;p++)sig=(sig^(unsigned char)*p)*16777619u;
+    }
+    *advertised_count=0;
+    if(cfg.mdns_discovery && mdns_ready && plat_network_state()==PLAT_NET_CONNECTED) {
+        struct mdns_candidate candidates[MDNS_MAX];
+        int found=mdns_candidates(&dns,candidates,MDNS_MAX);
+        for(int i=0;i<found && n<HUB_MAX_CARDS-1;i++) {
+            const struct mdns_candidate *pc=candidates+i;
+            bool cached=false;
+            for(int j=0;j<hosts.count;j++)
+                if(!strcmp(pc->ip,hosts.hosts[j].ip) && pc->port==hosts.hosts[j].port){cached=true;break;}
+            if(cached)continue;
+            struct mdns_candidate *entry=&advertised[(*advertised_count)++];
+            *entry=*pc;
+            struct hub_card *c=&cards[n++];
+            c->key=hub_candidate_key(entry);c->kind=HUB_CARD_HOST;c->status=DS_STATUS_PAIRING;
+            c->is_default=false;c->name=entry->name[0]?entry->name:entry->ip;c->detail=entry->ip;
+            sig=(sig^(uint32_t)c->key)*16777619u;
+            for(const char *p=c->name;*p;p++)sig=(sig^(unsigned char)*p)*16777619u;
+        }
     }
     cards[n].key=HUB_PAIR_KEY;cards[n].kind=HUB_CARD_PAIR;cards[n].status=0;cards[n].is_default=false;cards[n].name=NULL;cards[n].detail=NULL;n++;
     *count=n;return sig^(uint32_t)n;
@@ -6038,10 +6080,28 @@ static bool hub_crt_output(void)
 #endif
 }
 static uint32_t hub_return_ms;
-static void host_hub_menu(void)
+static void hub_connect_new_pc(const char *address,unsigned short port)
+{
+    if(!require_identity())return;
+    struct config before=cfg;
+    snprintf(cfg.host,sizeof(cfg.host),"%s",address);cfg.host_uuid[0]=0;
+    refresh_server_at(port,false);
+    if(!server_ok) {
+        cfg=before;
+        if(!task_was_cancelled)connection_alert("PC unavailable",
+            "Check that your PC and console are on the same network and the streaming software is running.",server_error);
+        return;
+    }
+    clear_apps();
+    home_connect(true);
+}
+
+static void host_hub_menu(int layout)
 {
     static struct host_hub hub;static bool hub_ready;
     struct hub_card cards[HUB_MAX_CARDS];int card_count=0;uint32_t card_sig=0;bool have_cards=false;
+    struct mdns_candidate advertised[MDNS_MAX];int advertised_count=0;
+    bool follow_first_pc=true;
     struct hub_view view;memset(&view,0,sizeof(view));
     struct hub_perf perf;memset(&perf,0,sizeof(perf));
     char clock_text[8]="";time_t last_minute=-1;uint32_t status_checked=0,pending_input_us=0;
@@ -6058,7 +6118,7 @@ static void host_hub_menu(void)
     ui_set_page(UI_HOME);
     perf.started=plat_now_ms();
     for(;;) {
-        if(app_exit_pending || cfg.home_layout!=CONFIG_HOME_HOST_HUB){hub_perf_report(&perf);return;}
+        if(app_exit_pending || cfg.home_layout!=layout){hub_perf_report(&perf);return;}
         if(wallpaper_load_poll())dirty=true;
         uint32_t now=plat_now_ms();
         bool crt_out=hub_crt_output();ui_set_frame_crt(crt_out);
@@ -6074,14 +6134,22 @@ static void host_hub_menu(void)
             if(navigation_pending>=0)continue;
         }
         if(discovery_tick())dirty=true;
-        if(now-status_checked>=250u) {
+        int net=plat_network_state();
+        bool searching=cfg.mdns_discovery && net!=PLAT_NET_DISCONNECTED &&
+            (net==PLAT_NET_INITIALIZING || discovery_round<3 ||
+             (int32_t)(now-next_discovery)<0 || probe_thread!=NULL);
+        if(view.network_state!=net || view.discovering!=searching)dirty=true;
+        if(!have_cards || now-status_checked>=100u) {
             status_checked=now;
             time_t minute=time(NULL)/60;
             if(minute!=last_minute){last_minute=minute;time_t t=time(NULL);struct tm *lt=localtime(&t);
                 if(lt)snprintf(clock_text,sizeof(clock_text),"%02d:%02d",lt->tm_hour,lt->tm_min);dirty=true;}
-            uint32_t sig=hub_build_cards(cards,&card_count);
-            if(!have_cards || sig!=card_sig){card_sig=sig;have_cards=true;hub_sync(&hub,cards,card_count,&frame,now,&policy);dirty=true;}
-            else hub_build_cards(cards,&card_count); /* names are borrowed: refresh pointers */
+            uint32_t sig=hub_build_cards(cards,&card_count,advertised,&advertised_count);
+            if(!have_cards || sig!=card_sig) {
+                if(follow_first_pc && card_count>1 && hub_selected_key(&hub)==HUB_PAIR_KEY)
+                    hub.focus.key=cards[0].key;
+                card_sig=sig;have_cards=true;hub_sync(&hub,cards,card_count,&frame,now,&policy);dirty=true;
+            }
         }
 #ifdef _XBOX
         if(ui_toast_tick(now))dirty=true;
@@ -6102,10 +6170,9 @@ static void host_hub_menu(void)
 #ifndef _XBOX
             last_frame_ms=now;
 #endif
-            int net=plat_network_state();
             view.cards=cards;view.count=card_count;view.network_state=net;
             view.network_text=plat_console_ip();view.clock=clock_text[0]?clock_text:NULL;
-            view.discovering=cfg.mdns_discovery && (probe_thread!=NULL || discovery_round<2);
+            view.discovering=searching;
             hub_background_attach(&view);
             uint64_t t0=perf_clock();
             plat_milestone(MS_MENU_DRAW);
@@ -6123,7 +6190,8 @@ static void host_hub_menu(void)
             if((uint32_t)(now-perf.started)>=15000u)hub_perf_report(&perf);
             if(stream_return_home){plat_shutdown_stage("Returned to Moonlight home screen\n");stream_return_home=false;}
 #ifdef _XBOX
-            frames_rendered++;
+            if(frames_rendered++==0 && rng_ready && !have_identity && !identity_worker)
+                identity_start(false);
 #endif
         }
 #ifdef _XBOX
@@ -6131,6 +6199,7 @@ static void host_hub_menu(void)
 #endif
         int key=input_menu_pressed();
         if(!key){plat_sleep_ms(animating||pulsing?2:8);continue;}
+        follow_first_pc=false;
         pending_input_us=(uint32_t)perf_clock();
         if(tab_key(key,UI_HOME)){dirty=true;continue;}
         /* Y: stream quality (profile, resolution, FPS, bitrate). View: refresh. */
@@ -6147,18 +6216,21 @@ static void host_hub_menu(void)
         discovery_pause();
 
         if(key_sel==HUB_PAIR_KEY) {
-            /* Explicit A on "Pair new PC": enter an address, then pair on confirmation. */
+            /* Manual address entry is an explicit fallback from the carousel. */
             char ip[64];snprintf(ip,sizeof(ip),"%s",cfg.host);
-            if(edit_ip(ip,sizeof(ip))) {
-                snprintf(cfg.host,sizeof(cfg.host),"%s",ip);cfg.host_uuid[0]=0;config_save(&cfg);clear_apps();
-                refresh_server();home_connect(false);
-            }
+            if(edit_ip(ip,sizeof(ip)))hub_connect_new_pc(ip,host_port(ip));
         } else {
             int index=hub_host_for_key(key_sel);
-            if(index<0)continue;
-            hub_select_host(index);
-            if(action==HUB_OPTIONS)host_options_menu();
-            else home_connect(false);   /* explicit A: wake/pair/library/resume as needed */
+            if(index>=0) {
+                hub_select_host(index);
+                if(action==HUB_OPTIONS)host_options_menu();
+                else home_connect(false);
+            } else if(action==HUB_ACTIVATE) {
+                for(int i=0;i<advertised_count;i++)if(hub_candidate_key(advertised+i)==key_sel) {
+                    hub_connect_new_pc(advertised[i].ip,advertised[i].port);
+                    break;
+                }
+            }
         }
         ui_set_page(UI_HOME);hub_restart_discovery();have_cards=false;status_checked=0;
     }
@@ -6510,16 +6582,21 @@ static void wallpaper_load_stop(void)
     free(wallpaper_job.pixels);
     wallpaper_job.pixels=NULL;
 }
+static bool has_saved_pairing(void)
+{
+    for(int i=0;i<hosts.count;i++)if(hosts.hosts[i].pairing_saved)return true;
+    return false;
+}
+
 static void main_menu(void)
 {
-    if(!cfg.host[0] && !easy_connect_offered) {
-        ui_set_merged_hosts(cfg.home_layout==CONFIG_HOME_HOST_HUB);
-        easy_connect();
-    }
+    startup_hub=!has_saved_pairing();
     for(;;) {
         int layout=cfg.home_layout;
-        ui_set_merged_hosts(layout==CONFIG_HOME_HOST_HUB);
-        if(layout==CONFIG_HOME_HOST_HUB)host_hub_menu();else dashboard_menu();
+        bool use_hub=startup_hub || layout==CONFIG_HOME_HOST_HUB;
+        ui_set_merged_hosts(use_hub);
+        if(use_hub)host_hub_menu(layout);else dashboard_menu();
+        startup_hub=false;
         if(app_exit_pending || cfg.home_layout==layout)return;
     }
 }
